@@ -2944,5 +2944,191 @@ document.getElementById('photo-modal').addEventListener('click', function(e) {
 })();
 
 </script>
+  <!-- ═════════ MOVER FOTOGRAFIA PARA OUTRO ITEM ═════════
+     Colar este bloco inteiro no index.html, entre </script> e </body> (no fim do ficheiro). -->
+<style>
+  .photo-move-btn { display: none; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: rgba(0,0,0,0.65); color: white; font-size: 14px; line-height: 24px; text-align: center; cursor: pointer; font-weight: 700; z-index: 2; }
+  .photo-thumb-wrap:hover .photo-move-btn, .photo-thumb-wrap.show-delete .photo-move-btn { display: block; }
+  .photo-thumb-wrap.is-uploading .photo-move-btn { display: none !important; }
+
+  #photo-move-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 195; display: none; align-items: flex-end; justify-content: center; }
+  .pmm-sheet { display: flex; flex-direction: column; max-height: 88vh; }
+  .pmm-info { font-size: 12.5px; font-weight: 500; color: var(--text-muted); line-height: 1.45; margin-bottom: 10px; }
+  .pmm-info b { color: var(--text-primary); font-weight: 700; }
+  .pmm-list { flex: 1 1 auto; min-height: 120px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; border: 1.5px solid var(--border); border-radius: var(--radius); margin-bottom: 12px; }
+  .pmm-sec-head { display: block; width: 100%; padding: 12px 13px; text-align: left; font-size: 13px; font-weight: 700; color: var(--text-primary); background: var(--warm-white); border-bottom: 1px solid var(--border); }
+  .pmm-sec-body { display: none; }
+  .pmm-sec.open .pmm-sec-body { display: block; }
+  .pmm-item { display: block; width: 100%; padding: 12px 14px 12px 24px; text-align: left; font-size: 13px; font-weight: 500; line-height: 1.3; color: var(--text-primary); background: white; border-bottom: 1px solid var(--border); }
+  .pmm-item.sel { background: var(--navy); color: white; font-weight: 700; }
+  .pmm-item:disabled { background: var(--na-bg); color: var(--text-muted); }
+  #pmm-ok:disabled { opacity: 0.45; }
+</style>
+
+<div id="photo-move-modal">
+  <div class="psm-sheet pmm-sheet">
+    <div class="psm-title">Mover fotografia para…</div>
+    <div class="pmm-info"><div id="pmm-from"></div><div id="pmm-to"></div></div>
+    <div class="pmm-list" id="pmm-list"></div>
+    <button type="button" class="psm-btn primary" id="pmm-ok" disabled>Mover</button>
+    <button type="button" class="psm-btn cancel" id="pmm-cancel">Cancelar</button>
+  </div>
+</div>
+
+<script>
+(function movePhotoFeature() {
+  const modal = document.getElementById('photo-move-modal');
+  const listEl = document.getElementById('pmm-list');
+  const okBtn = document.getElementById('pmm-ok');
+  let moving = null;   // { fromId, entry }
+  let target = null;   // id do item de destino escolhido
+  let busy = false;
+
+  function itemLabel(id) {
+    const i = getItemInfo(id);
+    return i ? i.secNum + '.' + i.itemNum + ' ' + i.label : id;
+  }
+  function sheetOpen() { return modal.style.display === 'flex'; }
+  function closeSheet() { modal.style.display = 'none'; moving = null; target = null; }
+
+  function selectTarget(id) {
+    target = id;
+    listEl.querySelectorAll('.pmm-item').forEach(function(b) { b.classList.toggle('sel', b.dataset.id === id); });
+    document.getElementById('pmm-to').innerHTML = 'Para: <b>' + escapeHtml(itemLabel(id)) + '</b>';
+    okBtn.disabled = false;
+  }
+
+  function openSheet(fromId, entry) {
+    moving = { fromId: fromId, entry: entry };
+    target = null;
+    const from = getItemInfo(fromId);
+    document.getElementById('pmm-from').innerHTML = 'De: <b>' + escapeHtml(itemLabel(fromId)) + '</b>';
+    document.getElementById('pmm-to').textContent = 'Toca no item de destino.';
+    okBtn.disabled = true;
+    listEl.innerHTML = '';
+    CHECKLIST_SECTIONS.forEach(function(sec, si) {
+      const block = document.createElement('div');
+      block.className = 'pmm-sec' + (from && from.secNum === si + 1 ? ' open' : '');
+      const head = document.createElement('button');
+      head.type = 'button';
+      head.className = 'pmm-sec-head';
+      head.textContent = sec.icon + '  ' + (si + 1) + '. ' + sec.name;
+      head.onclick = function() { block.classList.toggle('open'); };
+      block.appendChild(head);
+      const body = document.createElement('div');
+      body.className = 'pmm-sec-body';
+      sec.items.forEach(function(text, idx) {
+        const id = checklistItemId(sec.id, idx);
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'pmm-item';
+        b.dataset.id = id;
+        b.textContent = (si + 1) + '.' + (idx + 1) + '  ' + text;
+        if (id === fromId) b.disabled = true; else b.onclick = function() { selectTarget(id); };
+        body.appendChild(b);
+      });
+      block.appendChild(body);
+      listEl.appendChild(block);
+    });
+    modal.style.display = 'flex';
+  }
+
+  // Nome novo no Drive: troca só o início ("N.M Pergunta") e mantém a data/hora da fotografia
+  function newPhotoName(entry, toId) {
+    const i = getItemInfo(toId);
+    const prefix = i.secNum + '.' + i.itemNum + ' ' + safeFileFragment(i.label, 45);
+    const m = /^.* - (\d{8}-\d{6}-\d+\.[A-Za-z0-9]+)$/.exec(entry.name || '');
+    return m ? prefix + ' - ' + m[1] : buildPhotoFilename({ type: entry.mimeType }, toId);
+  }
+
+  // Muda o ficheiro para a pasta da secção de destino e renomeia-o (na mesma secção só renomeia)
+  async function moveOnDrive(entry, toId) {
+    const folderId = await ensureSectionFolder(sectionFolderName(getItemInfo(toId)));
+    const cur = await driveApiFetch(DRIVE_API_FILES + '/' + entry.driveId + '?fields=parents');
+    if (!cur.ok) throw new Error('Não foi possível ler a fotografia no Drive (' + cur.status + ')');
+    const parents = (await cur.json()).parents || [];
+    let url = DRIVE_API_FILES + '/' + entry.driveId + '?fields=id,name';
+    if (parents.indexOf(folderId) === -1) {
+      url += '&addParents=' + encodeURIComponent(folderId);
+      if (parents.length) url += '&removeParents=' + encodeURIComponent(parents.join(','));
+    }
+    const res = await driveApiFetch(url, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: newPhotoName(entry, toId) }),
+    });
+    if (!res.ok) throw new Error('Falha ao mover a fotografia no Drive (' + res.status + ')');
+    entry.name = (await res.json()).name || entry.name;
+  }
+
+  async function doMove() {
+    if (!moving || !target || busy) return;
+    const fromId = moving.fromId, entry = moving.entry, toId = target;
+    closeSheet();
+    const src = state.checklist.photos[fromId] || [];
+    if (fromId === toId || src.indexOf(entry) === -1) return;
+    if (entry.status === 'uploading') { showToast('Aguarda que a fotografia acabe de ser enviada.'); return; }
+    if (entry.driveId && !driveState.connected) { showToast('Liga o Drive (indicador «Drive») para mover esta fotografia.'); return; }
+    busy = true;
+    showLoading('A mover a fotografia…');
+    try {
+      if (entry.driveId) await moveOnDrive(entry, toId);
+      const k = src.indexOf(entry);
+      if (k === -1) return;
+      src.splice(k, 1);
+      if (!src.length) delete state.checklist.photos[fromId];
+      (state.checklist.photos[toId] = state.checklist.photos[toId] || []).push(entry);
+      saveState();
+      scheduleDriveSync(1000);
+      renderPhotoRow(fromId);
+      renderPhotoRow(toId);
+      const sec = document.getElementById('clsec-' + toId.slice(0, toId.lastIndexOf('_')));
+      if (sec) sec.classList.add('open');
+      const card = document.getElementById('clic-' + toId);
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      showToast('Fotografia movida para ' + itemLabel(toId) + '.');
+    } catch (err) {
+      console.warn('Mover fotografia:', err);
+      showToast('Não foi possível mover: ' + (err && err.message ? err.message : err));
+    } finally {
+      hideLoading();
+      busy = false;
+    }
+  }
+
+  okBtn.addEventListener('click', doMove);
+  document.getElementById('pmm-cancel').addEventListener('click', closeSheet);
+  modal.addEventListener('click', function(e) { if (e.target === modal) closeSheet(); });
+
+  // Cada miniatura ganha o botão ⇄ (aparece junto ao ×)
+  const renderRowOriginal = renderPhotoRow;
+  renderPhotoRow = function(id) {
+    renderRowOriginal(id);
+    const row = document.getElementById('clphotorow-' + id);
+    const list = state.checklist.photos[id] || [];
+    if (!row) return;
+    Array.prototype.forEach.call(row.children, function(wrap, i) {
+      const entry = list[i];
+      if (!entry) return;
+      const btn = document.createElement('div');
+      btn.className = 'photo-move-btn';
+      btn.textContent = '⇄';
+      btn.title = 'Mover para outro item';
+      btn.onclick = function(e) { e.stopPropagation(); openSheet(id, entry); };
+      wrap.appendChild(btn);
+    });
+  };
+
+  // Botão «voltar» do Android: fecha primeiro esta janela
+  const backOriginal = onNativeBackButton;
+  onNativeBackButton = function() {
+    if (sheetOpen()) { closeSheet(); return; }
+    backOriginal.apply(this, arguments);
+  };
+
+  // Linhas já desenhadas antes deste bloco correr (sessão restaurada no arranque)
+  Object.keys(state.checklist.photos || {}).forEach(function(id) { renderPhotoRow(id); });
+})();
+</script>
 </body>
 </html>
