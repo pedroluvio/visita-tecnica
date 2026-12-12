@@ -20,7 +20,9 @@ permissions:
 
 concurrency:
   group: build-apk
-  cancel-in-progress: true
+  # Não cancelar a meio: um cancelamento durante a publicação podia deixar a
+  # secção Releases sem nenhum APK. Os commits seguidos ficam em fila.
+  cancel-in-progress: false
 
 jobs:
   apk:
@@ -107,6 +109,37 @@ jobs:
           path: ${{ steps.apk.outputs.path }}
           retention-days: 30
 
+      # Ficam sempre as DUAS últimas versões nos Releases:
+      #   apk-latest   → a que acabou de ser compilada
+      #   apk-anterior → a que estava antes (para voltar atrás se a nova falhar)
+      # A rotação só acontece aqui, no fim, depois de o APK novo estar compilado
+      # e assinado — uma compilação falhada nunca apaga a versão que funciona.
+      - name: Guardar a versão anterior (apk-anterior)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view apk-latest > /dev/null 2>&1; then
+            echo "Ainda não há apk-latest — nada a guardar."
+            exit 0
+          fi
+          PREV_TITLE=$(gh release view apk-latest --json name -q .name)
+          PREV_SHA=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/apk-latest" -q .object.sha)
+          if [ "$PREV_SHA" = "$GITHUB_SHA" ]; then
+            echo "apk-latest já é deste commit (nova execução manual) — mantém-se o apk-anterior."
+            exit 0
+          fi
+          rm -rf prev-apk && mkdir prev-apk
+          gh release download apk-latest --pattern '*.apk' --dir prev-apk
+          # A etiqueta apk-anterior fica no commit atual: o token das Actions não
+          # pode criar etiquetas em commits antigos cujo workflow era diferente
+          # (erro 403). O commit de origem do APK fica indicado nas notas.
+          gh release delete apk-anterior --yes --cleanup-tag || true
+          gh release create apk-anterior prev-apk/*.apk \
+            --title "APK anterior — ${PREV_TITLE#APK mais recente }" \
+            --notes "Versão anterior, guardada como recurso caso a mais recente tenha algum problema (commit ${PREV_SHA::7}). Atenção: como tem um número de versão mais baixo, o Android só a instala depois de desinstalar a atual. Antes de desinstalar, confirma que o indicador mostra Drive ✓ (tudo gravado no dados.json)." \
+            --target "$GITHUB_SHA" \
+            --latest=false
+
       - name: Publicar na secção Releases (apk-latest)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -115,4 +148,5 @@ jobs:
           gh release create apk-latest "${{ steps.apk.outputs.path }}" \
             --title "APK mais recente (v1.0.${{ github.run_number }})" \
             --notes "Compilado automaticamente a partir do commit ${GITHUB_SHA::7}. Descarrega o ficheiro .apk e instala-o no telemóvel." \
-            --target "$GITHUB_SHA"
+            --target "$GITHUB_SHA" \
+            --latest
