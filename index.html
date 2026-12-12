@@ -635,9 +635,16 @@ const driveState = {
   jsonFileId: null,
 };
 
-let isDirty = false;
-let isSavingToDrive = false;
+// Cada alteração incrementa dirtyRev; uma gravação bem-sucedida regista em
+// savedRev a revisão que efetivamente enviou. Assim, uma alteração feita
+// DURANTE um envio nunca é dada como gravada (antes, o isDirty era limpo no
+// fim do envio e essa alteração só ficava no telemóvel).
+let dirtyRev = 0;
+let savedRev = 0;
+let _driveSavePromise = null;
+let _driveSaveDebounce = null;
 let autosaveTimer = null;
+const DRIVE_SAVE_DEBOUNCE_MS = 2500;   // grava o dados.json ~2,5 s depois da última alteração
 
 const DRIVE_PHOTOS_SUBFOLDER = 'Fotografias';
 
@@ -845,24 +852,42 @@ function setDriveStatus(s) {
     const d = document.getElementById(id);
     if (d) d.classList.toggle('on', on);
   });
-  const pillText = on ? 'Drive ✓' : (s === 'connecting' ? 'Drive…' : 'Drive');
+  updateSyncBadge();
+  if (s === 'connected') startAutosaveTimer(); else stopAutosaveTimer();
+}
+
+// Drive ✓ = tudo gravado no dados.json · Drive ⟳ = há alterações por gravar
+function updateSyncBadge() {
+  const s = driveState.status;
+  const pending = dirtyRev > savedRev || !!_driveSavePromise;
+  const pillText = s === 'connected' ? (pending ? 'Drive ⟳' : 'Drive ✓') : (s === 'connecting' ? 'Drive…' : 'Drive');
   ['cl-drive-label','pf-drive-label'].forEach(function(id) {
     const l = document.getElementById(id);
     if (l) l.textContent = pillText;
   });
-  if (s === 'connected') startAutosaveTimer(); else stopAutosaveTimer();
 }
 
 // Chamado quando o Drive acabou de ligar (login nativo ou regresso do login Google):
 // se já estamos na checklist, carrega as miniaturas das fotografias guardadas.
-function onDriveConnected() {
+// Antes de gravar, lê o dados.json desta visita (ver ensureSessionReadFromDrive).
+async function onDriveConnected() {
+  if (activeFlow) {
+    try { await ensureSessionReadFromDrive(); }
+    catch (e) { console.warn('Leitura do dados.json ao ligar o Drive falhou:', e); }
+  }
   if (activeFlow === 'checklist') hydrateChecklistPhotos();
+  if (dirtyRev > savedRev) scheduleDriveSave(500);   // alterações feitas com o Drive desligado
 }
 
 function handleDriveBarClick() {
   if (driveState.status === 'connecting') return;
   if (driveState.connected) {
-    showToast('Drive ligado' + (driveState.projectFolderName ? ' — ' + driveState.projectFolderName : '') + '.');
+    if (dirtyRev > savedRev || _driveSavePromise) {
+      showToast('A gravar alterações no Drive…');
+      flushDriveSave().then(function(ok) { if (ok) flashAutosaveIndicator(); else showToast('Ainda não foi possível gravar no Drive — nova tentativa em breve.'); });
+    } else {
+      showToast('Drive ligado e sincronizado' + (driveState.projectFolderName ? ' — ' + driveState.projectFolderName : '') + '.');
+    }
     return;
   }
   const p = connectDrive(true);
@@ -1128,6 +1153,10 @@ async function hydrateChecklistPhotos() {
   if (_hydratingPhotos || !driveState.connected) return;
   _hydratingPhotos = true;
   try {
+    try {
+      const n = await reconcilePhotosWithDrive();
+      if (n) showToast(n === 1 ? '1 fotografia recuperada do Drive.' : n + ' fotografias recuperadas do Drive.');
+    } catch (e) { console.warn('Recuperação de fotografias do Drive falhou:', e); }
     const photos = state.checklist.photos;
     for (const itemId of Object.keys(photos)) {
       let changed = false;
@@ -1141,6 +1170,108 @@ async function hydrateChecklistPhotos() {
     }
   } finally { _hydratingPhotos = false; }
 }
+
+// ════════════════════════════════════════
+//  RECUPERAÇÃO DE FOTOGRAFIAS ÓRFÃS
+//  Uma fotografia enviada para o Drive cuja referência não chegou ao dados.json
+//  (app fechada antes de gravar, telemóvel trocado, reinstalação) volta a ser
+//  associada ao seu item pelo nome do ficheiro:
+//  "<secção>.<item> <pergunta> - AAAAMMDD-HHMMSS-<n>.jpg"
+// ════════════════════════════════════════
+async function listDriveChildren(folderId) {
+  const out = [];
+  let pageToken = '';
+  do {
+    const q = "'" + folderId + "' in parents and trashed=false";
+    const url = DRIVE_API_FILES + '?q=' + encodeURIComponent(q) + '&fields=nextPageToken,files(id,name,mimeType)&pageSize=1000' +
+      (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : '');
+    const res = await driveApiFetch(url);
+    if (!res.ok) throw new Error('Erro ao listar pasta do Drive (' + res.status + ')');
+    const data = await res.json();
+    (data.files || []).forEach(function(f) { out.push(f); });
+    pageToken = data.nextPageToken || '';
+  } while (pageToken);
+  return out;
+}
+
+// Nome do ficheiro → itemId. Confirma pelo texto da pergunta (se a ordem das
+// secções/itens mudar numa versão futura, procura a pergunta pelo texto).
+function itemIdFromPhotoName(name) {
+  const m = /^(.+) - (\d{8})-(\d{6})-(\d+)\.(jpe?g|png)$/i.exec(name || '');
+  if (!m) return null;
+  const prefix = m[1];
+  const sort = m[2] + m[3] + String(m[4]).padStart(6, '0');
+  const pm = /^(\d+)\.(\d+) (.*)$/.exec(prefix);
+  if (!pm) return getItemInfo(prefix) ? { itemId: prefix, sort: sort } : null;   // nome antigo "<secId>_<n>"
+  const label = pm[3];
+  const sec = CHECKLIST_SECTIONS[+pm[1] - 1];
+  if (sec && sec.items[+pm[2] - 1] !== undefined && safeFileFragment(sec.items[+pm[2] - 1], 45) === label) {
+    return { itemId: checklistItemId(sec.id, +pm[2] - 1), sort: sort };
+  }
+  for (let si = 0; si < CHECKLIST_SECTIONS.length; si++) {
+    const items = CHECKLIST_SECTIONS[si].items;
+    for (let ii = 0; ii < items.length; ii++) {
+      if (safeFileFragment(items[ii], 45) === label) return { itemId: checklistItemId(CHECKLIST_SECTIONS[si].id, ii), sort: sort };
+    }
+  }
+  return null;
+}
+
+// Devolve o número de fotografias recuperadas.
+async function reconcilePhotosWithDrive() {
+  if (!driveState.connected || !state.sessionKey) return 0;
+  if (driveState.projectFolderName !== state.sessionKey || !driveState.parentFolderId) return 0;
+  const photos = state.checklist.photos;
+  // Enquanto há envios a decorrer, o ficheiro pode já estar no Drive sem driveId local
+  for (const id in photos) if ((photos[id] || []).some(function(p) { return p && p.status === 'uploading'; })) return 0;
+  const photosFolderId = driveState.photosFolderId || await findFolder(DRIVE_PHOTOS_SUBFOLDER, driveState.parentFolderId);
+  if (!photosFolderId) return 0;
+  driveState.photosFolderId = photosFolderId;
+  const known = {};
+  for (const id in photos) (photos[id] || []).forEach(function(p) { if (p && p.driveId) known[p.driveId] = 1; });
+  const top = await listDriveChildren(photosFolderId);
+  let files = top.filter(function(f) { return f.mimeType !== DRIVE_FOLDER_MIME; });
+  for (const folder of top.filter(function(f) { return f.mimeType === DRIVE_FOLDER_MIME; })) {
+    driveState.sectionFolderIds[folder.name] = driveState.sectionFolderIds[folder.name] || folder.id;
+    files = files.concat(await listDriveChildren(folder.id));
+  }
+  const found = [];
+  files.forEach(function(f) {
+    if (known[f.id] || !/^image\//.test(f.mimeType || '')) return;
+    const hit = itemIdFromPhotoName(f.name);
+    if (hit) found.push({ itemId: hit.itemId, sort: hit.sort, file: f });
+    else console.warn('Fotografia no Drive sem item correspondente:', f.name);
+  });
+  if (!found.length) return 0;
+  found.sort(function(a, b) { return a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0; });
+  const touched = {};
+  found.forEach(function(x) {
+    (photos[x.itemId] = photos[x.itemId] || []).push({ driveId: x.file.id, name: x.file.name, mimeType: x.file.mimeType, status: 'done' });
+    touched[x.itemId] = 1;
+  });
+  saveState();   // a referência passa a estar no dados.json (gravação automática)
+  Object.keys(touched).forEach(function(id) { try { renderPhotoRow(id); } catch (e) {} });
+  return found.length;
+}
+
+// Se a recuperação já tinha associado este ficheiro, não o mostrar duas vezes
+function dropDuplicatePhotoRefs(entry) {
+  if (!entry || !entry.driveId) return;
+  const photos = state.checklist.photos;
+  for (const id in photos) {
+    const list = photos[id] || [];
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i] !== entry && list[i] && list[i].driveId === entry.driveId) list.splice(i, 1);
+    }
+    if (!list.length) delete photos[id];
+  }
+}
+
+// Ao sair da app (ecrã desligado, câmara, outra app, Android a fechar):
+// a cópia local já está gravada; tenta gravar de imediato no Drive.
+document.addEventListener('visibilitychange', function() {
+  if (document.visibilityState === 'hidden' && dirtyRev > savedRev) flushDriveSave();
+});
 
 // ════════════════════════════════════════
 //  PERSISTÊNCIA — local + Google Drive (dados.json único, sem fotografias)
@@ -1160,7 +1291,11 @@ function sessionPayloadObject() {
 
 function serializeSession() { return JSON.stringify(sessionPayloadObject(), null, 2); }
 
-function markDirty() { isDirty = true; }
+function markDirty() {
+  dirtyRev++;
+  updateSyncBadge();
+  scheduleDriveSave(DRIVE_SAVE_DEBOUNCE_MS);
+}
 
 function saveState() {
   try {
@@ -1183,18 +1318,32 @@ function clearSavedState() {
   try { _storage().removeItem(SAVE_KEY); } catch(e) {}
 }
 
-// Sincroniza já (e não só no próximo ciclo de 15 s) — usado depois de enviar/apagar
-// uma fotografia, para a referência não ficar só neste telemóvel.
-let _syncTimer = null;
-function scheduleDriveSync(ms) {
-  clearTimeout(_syncTimer);
-  _syncTimer = setTimeout(async function() {
-    if (!isDirty || isSavingToDrive || !driveState.connected) return;
-    isSavingToDrive = true;
-    const ok = await saveJsonToDrive();
-    isSavingToDrive = false;
-    if (ok) isDirty = false;
-  }, ms || 1000);
+function scheduleDriveSave(ms) {
+  if (_driveSaveDebounce) clearTimeout(_driveSaveDebounce);
+  _driveSaveDebounce = setTimeout(function() { _driveSaveDebounce = null; flushDriveSave(); }, ms);
+}
+// Depois de enviar/apagar/mover uma fotografia: grava a referência quase de imediato.
+function scheduleDriveSync(ms) { scheduleDriveSave(ms || 1000); }
+
+// Grava já o dados.json, se houver alterações por gravar. Nunca há duas
+// gravações em simultâneo; se surgirem alterações durante uma gravação,
+// segue-se outra logo a seguir. Devolve true quando fica tudo gravado.
+async function flushDriveSave() {
+  if (_driveSavePromise) {
+    await _driveSavePromise.catch(function() {});
+    return dirtyRev > savedRev ? flushDriveSave() : true;
+  }
+  if (dirtyRev <= savedRev) return true;
+  if (!driveState.connected) return false;
+  const rev = dirtyRev;
+  _driveSavePromise = saveJsonToDrive();
+  updateSyncBadge();
+  let ok = false;
+  try { ok = await _driveSavePromise; } finally { _driveSavePromise = null; }
+  if (ok && rev > savedRev) savedRev = rev;
+  updateSyncBadge();
+  if (ok && dirtyRev > savedRev) scheduleDriveSave(500);   // houve alterações durante o envio
+  return ok && dirtyRev <= savedRev;
 }
 
 async function findJsonFileId() {
@@ -1207,6 +1356,41 @@ async function findJsonFileId() {
   return driveState.jsonFileId;
 }
 
+// A app reaberta diretamente na checklist (sessão local restaurada no arranque)
+// não passava por bindSessionToHeader: a primeira gravação substituía o
+// dados.json sem o ler, apagando o que tivesse sido feito noutro aparelho
+// (PWA ou outro telemóvel). Agora lê-se sempre primeiro e fica a cópia mais
+// recente (ts), tal como ao abrir a visita.
+let _sessionReadInFlight = null;
+function ensureSessionReadFromDrive() {
+  const key = state.sessionKey;
+  if (!driveState.connected || !key || buildProjectFolderName() !== key) return Promise.resolve('skip');
+  if (driveState.sessionLoadedFor === key) return Promise.resolve('done');
+  if (_sessionReadInFlight && _sessionReadInFlight.key === key) return _sessionReadInFlight.promise;
+  const p = (async function() {
+    await ensureProjectFolders();
+    const d = await loadSessionFromDrive(driveState.parentFolderId);
+    if (state.sessionKey !== key) return 'skip';
+    driveState.sessionLoadedFor = key;
+    if (!(d && d.state && shouldAdoptDriveData(d))) return 'local';
+    adoptSessionData(d);
+    try {
+      _storage().setItem(SAVE_KEY, JSON.stringify({ state: state, activeFlow: activeFlow, ts: d.ts || Date.now() }, null, 2));
+      lastLocalTs = d.ts || lastLocalTs;
+    } catch (e) {}
+    if (activeFlow) {
+      updateAppHeaders();
+      if (activeFlow === 'checklist') renderChecklist(); else if (activeFlow === 'premissas') renderPremissas();
+    }
+    showToast('Sessão carregada do Google Drive (mais recente).');
+    return 'adopted';
+  })().finally(function() {
+    if (_sessionReadInFlight && _sessionReadInFlight.promise === p) _sessionReadInFlight = null;
+  });
+  _sessionReadInFlight = { key: key, promise: p };
+  return p;
+}
+
 async function saveJsonToDrive() {
   if (!driveState.connected) return false;
   if (!state.header.idImovel && !state.header.morada) return false;
@@ -1214,6 +1398,8 @@ async function saveJsonToDrive() {
   // ecrã inicial está a ser editado, o nome da pasta ainda não é o definitivo (evita pastas "Rua das Fl…").
   if (!state.sessionKey || buildProjectFolderName() !== state.sessionKey) return false;
   try {
+    // O Drive tinha uma versão mais recente: já está no ecrã e não há nada a sobrepor
+    if (await ensureSessionReadFromDrive() === 'adopted') return true;
     await ensureProjectFolders();
     const fileId = await findJsonFileId();
     const payload = serializeSession();
@@ -1237,12 +1423,11 @@ async function saveJsonToDrive() {
 
 function startAutosaveTimer() {
   stopAutosaveTimer();
-  autosaveTimer = setInterval(async function() {
-    if (!isDirty || isSavingToDrive || !driveState.connected) return;
-    isSavingToDrive = true;
-    const ok = await saveJsonToDrive();
-    isSavingToDrive = false;
-    if (ok) { isDirty = false; flashAutosaveIndicator(); }
+  // Rede de segurança: volta a tentar de 15 em 15 s se uma gravação falhou
+  // (sem rede, token expirado). A gravação normal é feita por markDirty().
+  autosaveTimer = setInterval(function() {
+    if (dirtyRev <= savedRev || _driveSavePromise || !driveState.connected) return;
+    flushDriveSave();
   }, 15000);
 }
 function stopAutosaveTimer() { if (autosaveTimer) clearInterval(autosaveTimer); autosaveTimer = null; }
@@ -1516,6 +1701,8 @@ function clearAllData() {
   activeFlow = null;
   resetDriveFolderCache();
   clearSavedState();
+  savedRev = dirtyRev;   // nada a enviar: a sessão limpa não deve ir para o Drive
+  updateSyncBadge();
   fillHeaderInputs();
   showToast('Dados limpos.');
 }
@@ -1776,6 +1963,7 @@ async function uploadEntry(entry, file, id) {
     entry.status = 'done';
     delete entry.tempKey;
     delete entry._file;
+    dropDuplicatePhotoRefs(entry);
     saveState();    // grava a nova referência (só driveId) na cópia local
     scheduleDriveSync(1000);   // e no Drive (dados.json) quase de imediato
   } catch (err) {
