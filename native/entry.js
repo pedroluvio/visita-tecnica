@@ -8,6 +8,8 @@ import { Share } from '@capacitor/share';
 
 // Plugin local: android/app/src/main/java/pt/luvio/visitatecnica/DriveAuthPlugin.java
 const DriveAuth = registerPlugin('DriveAuth');
+// Plugin local: EnvolventePlugin.java (câmara sem recompressão + bússola)
+const Envolvente = registerPlugin('Envolvente');
 
 window.NativeAPI = {
   Capacitor,
@@ -16,4 +18,5 @@ window.NativeAPI = {
   Filesystem, Directory,
   Share,
   DriveAuth,
+  Envolvente,
 };

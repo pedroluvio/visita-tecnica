@@ -12,6 +12,12 @@ O mesmo `index.html` serve a PWA (GitHub Pages) e a APK. Dentro da APK o código
 
 ## O que há de novo no `index.html` (PWA e APK)
 
+- **Fotografias da envolvente (1.º passo, obrigatório):** cada visita nova abre neste ecrã e a checklist só desbloqueia quando todas as fotografias obrigatórias estiverem tiradas ou tiverem um motivo em "Não foi possível". As Premissas ficam livres. As visitas anteriores a este passo abrem sem bloqueio.
+  - **Pasta:** `ID - Morada - Visita técnica / fotografias envolvente / Envolvente_<Divisão>_<posição>.jpg` e `envolvente.txt`. Um nome repetido recebe um número (`_2`, `_3`…); nada é substituído.
+  - **Sem rede:** as fotografias ficam no aparelho e seguem sozinhas quando houver Drive, mesmo que já estejas noutra visita. Não uses "Limpar" nem desinstales com fotografias por enviar.
+  - **APK:** o ficheiro da câmara é guardado sem recompressão e a bússola é lida no momento do disparo (sem leitura, o campo fica em branco).
+  - **PWA:** câmara do browser ou galeria (só JPG). A orientação só aparece se vier no EXIF da fotografia.
+  - Nada deste passo entra nos PDF.
 - **Fotografias em cada item da checklist** (botão 📷 Foto, ao lado de 💬 Observações). Várias fotos por item; toca na miniatura para a ver (1.º toque mostra ×, 2.º abre). Uma foto com **!** não chegou ao Drive: toca nela para reenviar.
 - **Drive por secção:** `ID - Morada - Visita técnica / Fotografias / 1 - Estrutura / 1.2 Tem fissuras estruturais graves - 20261014-101500-1.jpg` (a pasta `Fotografias` só é criada quando há a 1.ª foto).
 - **PDF da checklist com as fotografias junto a cada item** (reduzidas a ~1100 px; a original fica no Drive). Se alguma foto não puder ser carregada, a app pergunta antes de gerar o PDF.
@@ -62,6 +68,8 @@ O mesmo `index.html` serve a PWA (GitHub Pages) e a APK. Dentro da APK o código
 6. **PDF:** com Drive ligado → "PDF guardado no Google Drive" (as fotos aparecem junto a cada item). Em modo avião → abre a partilha do Android.
 7. **Voltar:** com uma janela aberta fecha-a; dentro da visita volta ao início; no início, 2 toques seguidos para sair.
 8. **Sincronização:** responde a um item e tira uma fotografia. O indicador passa a "Drive ⟳" e, ~3 s depois, a "Drive ✓". Fecha a app logo a seguir a uma alteração e abre a mesma visita na PWA: a alteração tem de lá estar.
+
+9. **Envolvente:** inicia uma visita nova em modo avião. Tem de abrir em "Fotografias da envolvente", com a checklist bloqueada. Tira as fotografias a apontar para um rumo conhecido e compara os graus com a app Bússola. Desliga o modo avião: em cerca de 1 minuto a pasta `fotografias envolvente` aparece no Drive.
 
 ## Se algo correr mal
 

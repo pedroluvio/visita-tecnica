@@ -42,7 +42,7 @@ console.log('A preparar o projeto Android…');
 for (const f of readdirSync('native/java')) {
   copyFileSync(join('native/java', f), join(MAIN, 'java/pt/luvio/visitatecnica', f));
 }
-console.log('  ok código Java (MainActivity + DriveAuthPlugin)');
+console.log('  ok código Java (MainActivity + DriveAuthPlugin + EnvolventePlugin)');
 
 // 2) app/build.gradle: versão, assinatura e dependência do Google Play Services
 edit(GRADLE, "apply plugin: 'com.android.application'\n",

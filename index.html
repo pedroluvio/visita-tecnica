@@ -283,6 +283,36 @@
   .psm-btn.primary { background: var(--navy); border-color: var(--navy); color: white; }
   .psm-btn.cancel { color: var(--text-muted); margin-bottom: 0; background: white; }
 
+  /* ── Fotografias da envolvente ── */
+  .ev-help { background: var(--parcial-bg); border-left: 4px solid var(--gold); border-radius: 8px; padding: 11px 12px; font-size: 13px; line-height: 1.45; font-weight: 600; margin-bottom: 12px; }
+  .ev-count { background: white; border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 12px 14px; display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; margin-bottom: 12px; }
+  .ev-count > span { flex: 1; }
+  .ev-count b { min-width: 20px; text-align: center; font-size: 16px; }
+  .ev-step { width: 42px; height: 42px; border: 1.5px solid var(--border); border-radius: 9px; background: var(--warm-white); font-size: 20px; font-weight: 600; color: var(--text-primary); }
+  .ev-gap { margin-top: 12px; }
+  .ev-main { display: block; width: 100%; text-align: left; font-size: 12.5px; font-weight: 700; color: var(--navy); padding: 12px 0 5px 0; }
+  .ev-slot { border: 1.5px solid var(--border); border-radius: 10px; padding: 9px 10px; margin-top: 7px; }
+  .ev-slot.ok { background: var(--sim-bg); border-color: var(--sim); }
+  .ev-slot.no { background: var(--parcial-bg); border-color: var(--parcial); }
+  .ev-slot-row { display: flex; align-items: center; gap: 8px; }
+  .ev-slot-name { flex: 1; min-width: 0; font-size: 13px; font-weight: 700; }
+  .ev-slot-name span { display: block; font-size: 11px; font-weight: 500; color: var(--text-muted); }
+  .ev-shoot { font-size: 12px; font-weight: 700; color: white; background: var(--navy); padding: 11px 10px; border-radius: 8px; flex-shrink: 0; }
+  .ev-slot.ok .ev-shoot, .ev-slot.no .ev-shoot { background: white; color: var(--navy); }
+  .ev-no { font-size: 11.5px; font-weight: 700; color: var(--nao); text-decoration: underline; padding: 11px 2px; flex-shrink: 0; }
+  .ev-photo { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 11px; color: var(--text-muted); font-weight: 600; }
+  .ev-photo > div:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .ev-photo b { display: block; color: var(--text-primary); }
+  .ev-del { width: 38px; height: 38px; font-size: 20px; color: var(--nao); flex-shrink: 0; }
+  .ev-remove { font-size: 11.5px; font-weight: 700; color: var(--nao); padding: 12px 0 2px 0; }
+  .ev-card { border: 1.5px solid var(--sim); }
+  .ev-card.todo { border-color: var(--parcial); }
+  .ev-card-link { font-size: 12px; font-weight: 700; color: var(--navy); text-decoration: underline; flex-shrink: 0; }
+  #env-motivo-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 192; display: none; align-items: flex-end; justify-content: center; }
+  #evm-outro .field-input { margin-bottom: 9px; }
+  .evm-all { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 600; padding: 4px 2px 13px 2px; }
+  .evm-all input { width: 20px; height: 20px; }
+
   #loading-overlay { position: fixed; inset: 0; background: rgba(255,255,255,0.82); z-index: 250; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
   #loading-overlay.open { display: flex; }
   .loading-spinner { width: 38px; height: 38px; border: 4px solid var(--border); border-top-color: var(--navy); border-radius: 50%; animation: spin 0.8s linear infinite; }
@@ -382,6 +412,46 @@
   <div class="bottom-bar">
     <button class="bottom-btn bottom-btn-voltar" onclick="goHome()">← Voltar</button>
     <button class="bottom-btn bottom-btn-pdf" id="cl-pdf-btn" onclick="exportChecklistPDF()">⭳ Exportar PDF</button>
+  </div>
+</div>
+
+<!-- ══════════════════ FOTOGRAFIAS DA ENVOLVENTE (1.º passo da visita) ══════════════════ -->
+<div id="envolvente-screen" class="screen app-screen">
+  <div class="app-header">
+    <div class="hdr-row">
+      <img class="hdr-logo-sm" id="ev-logo" alt="">
+      <div class="hdr-title-wrap">
+        <div class="hdr-title">Fotografias da envolvente</div>
+        <div class="hdr-subtitle" id="ev-hdr-subtitle">—</div>
+      </div>
+      <div class="hdr-drive-pill" onclick="handleDriveBarClick()" style="cursor:pointer">
+        <div class="hdr-drive-dot" id="ev-drive-dot"></div>
+        <div class="hdr-drive-label" id="ev-drive-label">Drive</div>
+      </div>
+    </div>
+    <div class="progress-wrap">
+      <div class="progress-track"><div class="progress-fill" id="ev-progress-fill"></div></div>
+      <div class="progress-label" id="ev-progress-label"></div>
+    </div>
+  </div>
+  <div class="sections-wrap" id="ev-wrap"></div>
+  <datalist id="ev-divisoes"><option value="Sala"><option value="Cozinha"><option value="Quarto 1"><option value="Quarto 2"><option value="Quarto 3"><option value="Suite"><option value="Escritório"><option value="Casa de banho"></datalist>
+  <div class="bottom-bar">
+    <button class="bottom-btn bottom-btn-voltar" onclick="envBack()">← Voltar</button>
+    <button class="bottom-btn bottom-btn-pdf" id="ev-next" onclick="envContinue()">Continuar</button>
+  </div>
+</div>
+
+<div id="env-motivo-modal">
+  <div class="psm-sheet">
+    <div class="psm-title" id="evm-title"></div>
+    <div id="evm-options"></div>
+    <div id="evm-outro" style="display:none">
+      <input type="text" class="field-input" id="evm-texto" placeholder="Escreve o motivo" maxlength="200">
+      <button type="button" class="psm-btn primary" id="evm-guardar" onclick="envSaveOutro()">Guardar motivo</button>
+    </div>
+    <label class="evm-all" id="evm-all-row"><input type="checkbox" id="evm-all"> Aplicar às outras fotografias em falta desta fachada</label>
+    <button type="button" class="psm-btn cancel" onclick="envCloseMotivo()">Cancelar</button>
   </div>
 </div>
 
@@ -575,6 +645,7 @@ function newEmptyState() {
     header: { idImovel:'', morada:'', cp:'', concelho:'', gama:'', tipologia:'', area:'' },
     checklist: { answers:{}, obs:{}, photos:{} },   // photos: itemId -> [{driveId, name, mimeType, status, tempKey?}] — NUNCA base64
     premissas: { answers:{} },
+    envolvente: newEnv(),   // passo inicial obrigatório; null = visita anterior a este passo (sem bloqueio)
     sessionKey: null,   // "ID - Morada - Visita técnica" a que estas respostas pertencem
   };
 }
@@ -589,6 +660,8 @@ function normalizeState(s) {
   out.checklist.photos = out.checklist.photos || {};
   out.premissas = Object.assign({ answers:{} }, s.premissas || {});
   out.premissas.answers = out.premissas.answers || {};
+  // Uma visita gravada sem este campo é anterior ao passo da envolvente: abre sem bloqueio
+  out.envolvente = s.envolvente ? Object.assign(newEnv(), s.envolvente) : null;
   return out;
 }
 
@@ -598,6 +671,7 @@ let currentPhotoItemId = null;
 let lastLocalTs = 0;   // carimbo da última gravação local (decide Drive vs local ao retomar uma visita)
 
 function sessionHasData() {
+  if (envHasContent(state.envolvente)) return true;
   const c = state.checklist, p = state.premissas;
   if (Object.keys(c.answers).some(function(k) { return c.answers[k]; })) return true;
   if (Object.keys(c.obs).some(function(k) { return c.obs[k]; })) return true;
@@ -848,7 +922,7 @@ function setDriveStatus(s) {
   if (bar) bar.classList.toggle('connected', on);
   if (txt) txt.textContent = labelHome[s] || '';
   if (lbl) lbl.textContent = on ? 'Ligado ✓' : (s === 'connecting' ? '…' : 'Ligar');
-  ['cl-drive-dot','pf-drive-dot'].forEach(function(id) {
+  ['cl-drive-dot','pf-drive-dot','ev-drive-dot'].forEach(function(id) {
     const d = document.getElementById(id);
     if (d) d.classList.toggle('on', on);
   });
@@ -859,9 +933,9 @@ function setDriveStatus(s) {
 // Drive ✓ = tudo gravado no dados.json · Drive ⟳ = há alterações por gravar
 function updateSyncBadge() {
   const s = driveState.status;
-  const pending = dirtyRev > savedRev || !!_driveSavePromise;
+  const pending = dirtyRev > savedRev || !!_driveSavePromise || envPendingUploads() > 0;
   const pillText = s === 'connected' ? (pending ? 'Drive ⟳' : 'Drive ✓') : (s === 'connecting' ? 'Drive…' : 'Drive');
-  ['cl-drive-label','pf-drive-label'].forEach(function(id) {
+  ['cl-drive-label','pf-drive-label','ev-drive-label'].forEach(function(id) {
     const l = document.getElementById(id);
     if (l) l.textContent = pillText;
   });
@@ -877,14 +951,18 @@ async function onDriveConnected() {
   }
   if (activeFlow === 'checklist') hydrateChecklistPhotos();
   if (dirtyRev > savedRev) scheduleDriveSave(500);   // alterações feitas com o Drive desligado
+  envScheduleSync(500);
 }
 
 function handleDriveBarClick() {
   if (driveState.status === 'connecting') return;
   if (driveState.connected) {
+    if (envPendingUploads()) envScheduleSync(0);
     if (dirtyRev > savedRev || _driveSavePromise) {
       showToast('A gravar alterações no Drive…');
       flushDriveSave().then(function(ok) { if (ok) flashAutosaveIndicator(); else showToast('Ainda não foi possível gravar no Drive — nova tentativa em breve.'); });
+    } else if (envPendingUploads()) {
+      showToast('A enviar as fotografias da envolvente…');
     } else {
       showToast('Drive ligado e sincronizado' + (driveState.projectFolderName ? ' — ' + driveState.projectFolderName : '') + '.');
     }
@@ -1303,6 +1381,7 @@ function saveState() {
     _storage().setItem(SAVE_KEY, JSON.stringify(obj, null, 2));
     lastLocalTs = obj.ts;
   } catch(e) {}
+  envStoreCurrent();
   markDirty();
 }
 
@@ -1372,18 +1451,19 @@ function ensureSessionReadFromDrive() {
     const d = await loadSessionFromDrive(driveState.parentFolderId);
     if (state.sessionKey !== key) return 'skip';
     driveState.sessionLoadedFor = key;
-    if (!(d && d.state && shouldAdoptDriveData(d))) return 'local';
-    adoptSessionData(d);
-    try {
+    const outcome = applyDriveData(d);
+    if (outcome === 'local') return 'local';
+    if (outcome === 'merged') saveState();
+    else try {
       _storage().setItem(SAVE_KEY, JSON.stringify({ state: state, activeFlow: activeFlow, ts: d.ts || Date.now() }, null, 2));
       lastLocalTs = d.ts || lastLocalTs;
     } catch (e) {}
     if (activeFlow) {
       updateAppHeaders();
-      if (activeFlow === 'checklist') renderChecklist(); else if (activeFlow === 'premissas') renderPremissas();
+      if (activeFlow === 'checklist') showVisitScreen(); else if (activeFlow === 'premissas') renderPremissas();
     }
-    showToast('Sessão carregada do Google Drive (mais recente).');
-    return 'adopted';
+    showToast(outcome === 'merged' ? 'Esta visita já existia no Drive: os dados foram juntos.' : 'Sessão carregada do Google Drive (mais recente).');
+    return outcome;
   })().finally(function() {
     if (_sessionReadInFlight && _sessionReadInFlight.promise === p) _sessionReadInFlight = null;
   });
@@ -1580,6 +1660,8 @@ function updateAppHeaders() {
   const summary = headerSummaryText();
   const clSub = document.getElementById('cl-hdr-subtitle');
   const pfSub = document.getElementById('pf-hdr-subtitle');
+  const evSub = document.getElementById('ev-hdr-subtitle');
+  if (evSub) evSub.textContent = summary;
   if (clSub) clSub.textContent = summary;
   if (pfSub) pfSub.textContent = summary;
 }
@@ -1617,6 +1699,8 @@ function resetVisitData() {
   revokePhotoCaches();
   state.checklist = { answers:{}, obs:{}, photos:{} };
   state.premissas = { answers:{} };
+  state.envolvente = newEnv();
+  envManual = false;
   state.sessionKey = null;
   resetDriveFolderCache();
 }
@@ -1632,8 +1716,46 @@ function adoptSessionData(d) {
   Object.keys(ih).forEach(function(k) { if (!h[k] && ih[k]) h[k] = ih[k]; });   // o que está escrito no ecrã prevalece
   incoming.header = h;
   incoming.sessionKey = state.sessionKey;
+  incoming.envolvente = envMerge(incoming.envolvente, state.envolvente, false);   // nunca perder fotografias por enviar
   state = incoming;
   fillHeaderInputs();
+}
+
+// Visita começada sem rede neste aparelho e que afinal já existia no Drive: junta as
+// duas (o que foi respondido aqui prevalece) em vez de uma apagar a outra.
+function mergeOfflineVisit(d) {
+  const local = state;
+  const filled = function(obj) {
+    const out = {};
+    Object.keys(obj || {}).forEach(function(k) {
+      const v = obj[k];
+      const empty = v == null || v === '' || (typeof v === 'object' && !Object.keys(v).length);
+      if (!empty) out[k] = v;
+    });
+    return out;
+  };
+  adoptSessionData(d);
+  Object.assign(state.checklist.answers, filled(local.checklist.answers));
+  Object.assign(state.checklist.obs, filled(local.checklist.obs));
+  Object.assign(state.premissas.answers, filled(local.premissas.answers));
+  Object.keys(local.checklist.photos).forEach(function(id) {
+    const list = state.checklist.photos[id] = state.checklist.photos[id] || [];
+    local.checklist.photos[id].forEach(function(p) {
+      if (!p.driveId || !list.some(function(x) { return x.driveId === p.driveId; })) list.push(p);
+    });
+  });
+  state.envolvente = envMerge(state.envolvente, local.envolvente, true);
+}
+
+// Decide o que fazer com o dados.json lido do Drive: 'adopted' | 'merged' | 'local'
+function applyDriveData(d) {
+  const offlineStart = !!state.offlineStart;
+  delete state.offlineStart;
+  if (!d || !d.state) return 'local';
+  if (offlineStart && sessionHasData()) { mergeOfflineVisit(d); return 'merged'; }
+  if (!shouldAdoptDriveData(d)) return 'local';
+  adoptSessionData(d);
+  return 'adopted';
 }
 
 // Liga as respostas ao imóvel indicado no ecrã inicial: nunca mistura dois imóveis
@@ -1646,8 +1768,15 @@ async function bindSessionToHeader() {
       '\n\nOK = começar uma visita NOVA (as respostas e fotografias atuais deixam de aparecer aqui; ficam guardadas no Drive da visita anterior).' +
       '\nCancelar = manter as respostas atuais e só atualizar o ID/morada.');
     if (novaVisita) resetVisitData();
+    else envVisitRenamed(state.sessionKey);
+  }
+  if (key && state.sessionKey !== key && !sessionHasData()) {
+    // Visita nova neste aparelho: exige o passo da envolvente, salvo se o Drive mostrar que já existia
+    state.envolvente = newEnv();
+    state.offlineStart = true;
   }
   if (key) state.sessionKey = key;
+  let driveTs = 0;
   showLoading('A preparar a visita…');
   try {
     await nativeSilentConnect(6000);
@@ -1655,10 +1784,8 @@ async function bindSessionToHeader() {
       await ensureProjectFolders();
       const driveData = await loadSessionFromDrive(driveState.parentFolderId);
       driveState.sessionLoadedFor = key;
-      if (driveData && driveData.state && shouldAdoptDriveData(driveData)) {
-        adoptSessionData(driveData);
-        showToast('Sessão carregada do Google Drive.');
-      }
+      driveTs = (driveData && driveData.ts) || 0;
+      if (applyDriveData(driveData) !== 'local') showToast('Sessão carregada do Google Drive.');
     } else if (key && !driveState.connected && !_noDriveToastShown) {
       _noDriveToastShown = true;
       showToast('Drive desligado — liga o Drive para guardar a sessão e as fotografias na nuvem.');
@@ -1667,6 +1794,7 @@ async function bindSessionToHeader() {
     console.warn('Sincronização com o Drive ao abrir a visita:', e);
     showToast('Não foi possível ler o Drive agora — a continuar com os dados locais.');
   } finally { hideLoading(); }
+  if (key) envRestoreFromStore(key, driveTs);
 }
 
 let _enteringFlow = false;
@@ -1675,13 +1803,20 @@ async function enterFlow(flow) {
   _enteringFlow = true;
   try {
     readHeaderInputs();
+    if (flow === 'checklist' && !buildProjectFolderName() && (envLocked() || !sessionHasData())) {
+      showToast('Indica o ID do imóvel ou a morada: dão o nome à pasta da visita.');
+      document.getElementById('f-idimovel').focus();
+      return;
+    }
     await bindSessionToHeader();
     activeFlow = flow;
     updateAppHeaders();
-    if (flow === 'checklist') { renderChecklist(); showScreen('checklist-screen'); }
+    envManual = false;
+    if (flow === 'checklist') showVisitScreen();
     else { renderPremissas(); showScreen('premissas-screen'); }
     saveState();
     if (flow === 'checklist') hydrateChecklistPhotos();
+    envScheduleSync(1500);
   } finally { _enteringFlow = false; }
 }
 
@@ -1695,9 +1830,13 @@ function goHome() {
 }
 
 function clearAllData() {
-  if (!confirm('Limpar todos os dados desta sessão neste telemóvel?\n(O que já está no Google Drive não é apagado.)\nEsta ação não pode ser desfeita.')) return;
+  const porEnviar = envPendingCurrent();
+  if (!confirm('Limpar todos os dados desta sessão neste telemóvel?\n(O que já está no Google Drive não é apagado.)\n' +
+    (porEnviar ? 'ATENÇÃO: ' + (porEnviar === 1 ? '1 fotografia da envolvente ainda não foi enviada e vai perder-se.' : porEnviar + ' fotografias da envolvente ainda não foram enviadas e vão perder-se.') + '\n' : '') + 'Esta ação não pode ser desfeita.')) return;
   revokePhotoCaches();
+  envForgetCurrent();
   state = newEmptyState();
+  envManual = false;
   activeFlow = null;
   resetDriveFolderCache();
   clearSavedState();
@@ -1717,7 +1856,7 @@ function checklistItemId(secId, idx) { return secId + '_' + idx; }
 
 function renderChecklist() {
   const wrap = document.getElementById('cl-sections-wrap');
-  wrap.innerHTML = CHECKLIST_SECTIONS.map(function(sec) {
+  wrap.innerHTML = envCardHtml() + CHECKLIST_SECTIONS.map(function(sec) {
     const itemsHtml = sec.items.map(function(label, idx) {
       return renderChecklistItemHtml(checklistItemId(sec.id, idx), label);
     }).join('');
@@ -1885,6 +2024,7 @@ function hydrateChecklistUI() {
 // ════════════════════════════════════════
 function addPhoto(itemId) {
   currentPhotoItemId = itemId;
+  envWebShot = null;
   document.getElementById('photo-source-modal').style.display = 'flex';
 }
 
@@ -1907,6 +2047,7 @@ function addPhoto(itemId) {
 async function handlePhotos(event) {
   const files = Array.from(event.target.files || []);
   event.target.value = '';
+  if (envWebShot) { await envReceiveWebFiles(files); return; }
   const id = currentPhotoItemId;
   if (!id || !files.length) return;
   await processPhotoFiles(files, id);
@@ -2164,6 +2305,7 @@ async function ingestNativePhoto(photo, itemId) {
 // o resultado e entrega-o aqui no arranque seguinte.
 function onNativeRestoredResult(ev) {
   try {
+    if (ev && ev.pluginId === 'Envolvente') { if (ev.success && ev.data) appReady.then(function() { envReceiveNative(ev.data, true); }); return; }
     if (!ev || ev.pluginId !== 'Camera') return;
     const pending = takePendingPhoto();
     const data = ev.data || {};
@@ -2193,6 +2335,8 @@ function onNativeBackButton() {
   if (viewer && viewer.classList.contains('open')) { closePhoto(); return; }
   const psm = document.getElementById('photo-source-modal');
   if (psm && psm.style.display === 'flex') { psm.style.display = 'none'; return; }
+  if (envMotivoOpen()) { envCloseMotivo(); return; }
+  if (activeFlow === 'checklist' && document.getElementById('envolvente-screen').classList.contains('active')) { envBack(); return; }
   if (activeFlow) { goHome(); return; }
   const now = Date.now();
   if (now - _lastBackPress < 2000) {
@@ -2226,6 +2370,849 @@ function setupNativeBridge(api) {
   try { api.DriveAuth.cleanupPhotos({ olderThanHours: 24 }).catch(function() {}); } catch (e) {}
 }
 nativeReady.then(function(api) { if (api) setupNativeBridge(api); });
+
+// ════════════════════════════════════════
+//  FOTOGRAFIAS DA ENVOLVENTE — 1.º passo obrigatório de cada visita nova
+//  <imóvel>/fotografias envolvente/Envolvente_<Divisão>_<posição>.jpg + envolvente.txt
+//  Vive em state.envolvente, fora de state.checklist: nada disto entra nos PDF.
+//  As fotografias ficam primeiro no aparelho (APK: pasta da app; browser: IndexedDB)
+//  e seguem para o Drive quando houver ligação, mesmo que já se esteja noutra visita.
+// ════════════════════════════════════════
+const ENV_FOLDER = 'fotografias envolvente';
+const ENV_TXT = 'envolvente.txt';
+const ENV_STORE_KEY = 'visita_tecnica_envolvente_v1';   // { visita: { env, ts, folderMade, txtSent } }
+const ENV_STORE_DAYS = 90;                              // visitas já enviadas saem do aparelho ao fim deste tempo
+const ENV_POS = { frente:'Frente', esquerda:'Esquerda', direita:'Direita' };
+const ENV_TIPOS = { janela:'Janela', varanda:'Varanda', marquise:'Marquise' };
+const ENV_MOTIVOS = { nao_abre:'Não abre', sem_acesso:'Sem acesso', estore:'Estore avariado', outro:'Outro' };
+const ENV_HELP = 'Abre o vidro e o estore. Telemóvel na horizontal, fora do caixilho, à altura dos olhos. Evita pessoas e matrículas.';
+
+let envManual = false;       // ecrã aberto pelo cartão da checklist (já desbloqueada)
+let envWebShot = null;       // { fid, pos } à espera do ficheiro escolhido no browser
+let envMotivoFor = null;     // { fid, pos } da janela "Não foi possível"
+let envOpenFacade = null;    // fachada aberta no ecrã
+let envCapturing = false;
+
+function newEnv() { return { unlocked:false, opened:false, principal:null, facades:[], apagar:[] }; }
+function envRandomId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+
+// Identifica este aparelho: só ele tem os ficheiros que ainda não chegaram ao Drive
+const ENV_DEVICE = (function() {
+  try {
+    let id = localStorage.getItem('visita_tecnica_device_v1');
+    if (!id) { id = envRandomId(); localStorage.setItem('visita_tecnica_device_v1', id); }
+    return id;
+  } catch (e) { return envRandomId(); }
+})();
+
+// ── Regras do passo ─────────────────────────────────────────────
+function envFacadeHasContent(f) {
+  return !!((f.divisao || '').trim() || f.tipo || (f.evitar || '').trim() || f.photos.length || Object.keys(f.motivos).length);
+}
+function envHasContent(env) { return !!(env && env.facades.some(envFacadeHasContent)); }
+function envLocked() { return !!(state.envolvente && !state.envolvente.unlocked); }
+function envFacade(fid) { return state.envolvente ? state.envolvente.facades.find(function(f) { return f.id === fid; }) : null; }
+
+// Há sempre uma só fachada principal: a escolhida ou, por omissão, a sala, a primeira varanda ou a primeira fachada
+function envPrincipalId(env) {
+  const list = env.facades;
+  const hit = list.find(function(f) { return f.id === env.principal; }) ||
+    list.find(function(f) { return /^sala\b/i.test((f.divisao || '').trim()); }) ||
+    list.find(function(f) { return f.tipo === 'varanda'; }) || list[0];
+  return hit ? hit.id : null;
+}
+function envPositions(env, f) { return envPrincipalId(env) === f.id ? ['frente','esquerda','direita'] : ['frente']; }
+function envPhotosAt(f, pos) { return f.photos.filter(function(p) { return p.pos === pos; }); }
+function envSlotDone(f, pos) { return !!f.motivos[pos] || envPhotosAt(f, pos).some(function(p) { return !p.lost; }); }
+function envMissing(env, f) { return envPositions(env, f).filter(function(pos) { return !envSlotDone(f, pos); }); }
+function envFacadeComplete(env, f) { return !!(f.divisao || '').trim() && !!f.tipo && !envMissing(env, f).length; }
+function envComplete(env) { return env.facades.length > 0 && env.facades.every(function(f) { return envFacadeComplete(env, f); }); }
+
+// ── Cópia por visita: sobrevive a começar outra visita sem rede ──
+function envStoreRead() { try { return JSON.parse(_storage().getItem(ENV_STORE_KEY) || '{}') || {}; } catch (e) { return {}; } }
+function envStoreWrite(all) { try { _storage().setItem(ENV_STORE_KEY, JSON.stringify(all)); } catch (e) { console.warn('Cópia da envolvente:', e); } }
+function envStoreUpdate(key, patch) {
+  const all = envStoreRead();
+  all[key] = Object.assign(all[key] || {}, patch);
+  envStoreWrite(all);
+}
+function envStoreCurrent() {
+  const env = state.envolvente, key = state.sessionKey;
+  if (!key || !env || !env.opened) return;
+  envStoreUpdate(key, { env: env, ts: lastLocalTs || Date.now() });
+}
+
+// Junta a "base" o que só existe em "other". all=false: apenas fotografias por enviar
+// (e referências do Drive em falta); all=true: tudo o que a base não tenha.
+function envMerge(base, other, all) {
+  if (!other || other === base) return base;
+  other = JSON.parse(JSON.stringify(other));
+  if (!base) {                                   // visita anterior a este passo: guarda o que houver, sem bloquear
+    if (!envHasContent(other)) return null;
+    other.unlocked = true;
+    return other;
+  }
+  const waiting = function(p) { return !p.driveId && p.dev === ENV_DEVICE && !p.lost; };
+  if (all && envHasContent(other)) base.facades = base.facades.filter(envFacadeHasContent);
+  other.facades.forEach(function(f) {
+    const mine = base.facades.find(function(x) { return x.id === f.id; });
+    if (!mine) {
+      if ((all && envFacadeHasContent(f)) || f.photos.some(waiting)) base.facades.push(f);
+      return;
+    }
+    f.photos.forEach(function(p) {
+      const q = mine.photos.find(function(x) { return x.pid === p.pid; });
+      if (!q) { if (all || waiting(p)) { mine.photos.push(p); delete mine.motivos[p.pos]; } }
+      else if (!q.driveId && p.driveId) { q.driveId = p.driveId; q.driveName = p.driveName; q.name = p.name; q.local = p.local; }
+    });
+    if (all) {
+      ['divisao','tipo','evitar'].forEach(function(k) { if (!mine[k] && f[k]) mine[k] = f[k]; });
+      Object.keys(f.motivos).forEach(function(pos) { if (!envSlotDone(mine, pos)) mine.motivos[pos] = f.motivos[pos]; });
+    }
+  });
+  (other.apagar || []).forEach(function(id) { if (base.apagar.indexOf(id) === -1) base.apagar.push(id); });
+  base.opened = base.opened || other.opened;
+  if (all) { base.unlocked = base.unlocked || other.unlocked; base.principal = base.principal || other.principal; }
+  return base;
+}
+
+// Ao abrir uma visita: recupera o que este aparelho guardou dela (ex.: feita sem rede antes de outra visita)
+function envRestoreFromStore(key, driveTs) {
+  const rec = envStoreRead()[key];
+  if (rec && rec.env) state.envolvente = envMerge(state.envolvente, rec.env, (rec.ts || 0) > driveTs);
+}
+
+// O ID ou a morada foram corrigidos: a pasta passa a ser outra e as fotografias seguem para lá
+function envVisitRenamed(oldKey) {
+  const env = state.envolvente;
+  const all = envStoreRead();
+  delete all[oldKey];
+  envStoreWrite(all);
+  if (!env) return;
+  env.facades.forEach(function(f) {
+    f.photos.forEach(function(p) { if (p.dev === ENV_DEVICE && !p.lost) { p.driveId = null; p.driveName = null; } });
+  });
+}
+
+// "Limpar": apaga deste aparelho os ficheiros da visita atual (o Drive não é tocado)
+function envForgetCurrent() {
+  const key = state.sessionKey, env = state.envolvente;
+  if (key) { const all = envStoreRead(); delete all[key]; envStoreWrite(all); }
+  if (env) envRun(function() { return envDeleteLocalFiles(key, env); });
+}
+async function envDeleteLocalFiles(key, env) {
+  for (const f of env.facades) for (const p of f.photos) {
+    if (p.dev === ENV_DEVICE && p.local) await envFs.remove(p.local).catch(function() {});
+  }
+  if (IS_NATIVE && key) {
+    delete _envLocalText[key];
+    for (const path of [envDir(key) + '/' + ENV_TXT, envDir(key), envDir(key).split('/')[0]]) await envFs.remove(path).catch(function() {});
+  }
+}
+
+// ── Ficheiros no aparelho ───────────────────────────────────────
+function envDir(key) { return safeFileFragment(key, 120) + '/' + ENV_FOLDER; }
+
+let _envDb = null;
+function envDb() {
+  if (!_envDb) {
+    _envDb = new Promise(function(resolve, reject) {
+      const req = indexedDB.open('visita_tecnica_envolvente', 1);
+      req.onupgradeneeded = function() { req.result.createObjectStore('files'); };
+      req.onsuccess = function() { resolve(req.result); };
+      req.onerror = function() { _envDb = null; reject(req.error); };
+    });
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function() {});
+  }
+  return _envDb;
+}
+async function envDbRun(mode, fn) {
+  const db = await envDb();
+  return new Promise(function(resolve, reject) {
+    const tx = db.transaction('files', mode);
+    const req = fn(tx.objectStore('files'));
+    tx.oncomplete = function() { resolve(req && req.result); };
+    tx.onerror = tx.onabort = function() { reject(tx.error); };
+  });
+}
+
+let _envRoot = null;
+async function envNative() {
+  const api = await nativeReady;
+  if (!api || !api.Envolvente) throw new Error('Plugins nativos indisponíveis.');
+  return api.Envolvente;
+}
+const envFs = {
+  // null = o ficheiro já não existe; erro = não foi possível ler agora
+  async read(path) {
+    if (!IS_NATIVE) return (await envDbRun('readonly', function(s) { return s.get(path); })) || null;
+    const plugin = await envNative();
+    if (!_envRoot) _envRoot = (await plugin.root()).path;
+    const url = window.Capacitor.convertFileSrc('file://' + (_envRoot + '/' + path).split('/').map(encodeURIComponent).join('/'));
+    const res = await fetch(url);
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error('Leitura da fotografia falhou (' + res.status + ')');
+    const blob = await res.blob();
+    return blob.size ? new Blob([blob], { type: 'image/jpeg' }) : null;
+  },
+  async rename(from, to) {
+    if (IS_NATIVE) return (await envNative()).rename({ from: from, to: to });
+    const blob = await this.read(from);
+    if (!blob) throw new Error('Ficheiro em falta');
+    return envDbRun('readwrite', function(s) { s.delete(from); return s.put(blob, to); });
+  },
+  async remove(path) {
+    if (IS_NATIVE) return (await envNative()).remove({ path: path });
+    return envDbRun('readwrite', function(s) { return s.delete(path); });
+  },
+};
+
+// Um só circuito para tudo o que mexe em ficheiros e no Drive: nunca duas operações ao mesmo tempo
+let _envChain = Promise.resolve();
+function envRun(fn) {
+  const run = _envChain.then(fn);
+  _envChain = run.catch(function(e) { console.warn('Envolvente:', e); });
+  return run.catch(function() {});
+}
+
+// ── Nomes ───────────────────────────────────────────────────────
+function envAllPhotos(env) { return env.facades.reduce(function(out, f) { return out.concat(f.photos); }, []); }
+function envBaseName(f, pos) { return 'Envolvente_' + safeFileFragment((f.divisao || '').trim(), 40) + '_' + pos; }
+function envFreeName(base, taken) {
+  const used = taken.map(function(n) { return String(n).toLowerCase(); });
+  for (let n = 1; ; n++) {
+    const name = base + (n === 1 ? '' : '_' + n) + '.jpg';
+    if (used.indexOf(name.toLowerCase()) === -1) return name;
+  }
+}
+// Se a divisão foi corrigida, os nomes das fotografias acompanham (sem repetir nenhum)
+function envFixNames(env, f) {
+  f.photos.forEach(function(p) {
+    const base = envBaseName(f, p.pos);
+    if (p.name === base + '.jpg' || (p.name.indexOf(base + '_') === 0 && /^\d+\.jpg$/.test(p.name.slice(base.length + 1)))) return;
+    p.name = envFreeName(base, envAllPhotos(env).filter(function(x) { return x !== p; }).map(function(x) { return x.name; }));
+  });
+}
+
+// ── envolvente.txt ──────────────────────────────────────────────
+function envDateTime(ms) {
+  const d = new Date(ms);
+  const pad = function(n) { return String(n).padStart(2, '0'); };
+  return pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+}
+function envMotivoText(m) { return m.tipo === 'outro' ? 'Outro: ' + m.texto : ENV_MOTIVOS[m.tipo]; }
+function envText(key, env) {
+  const oneLine = function(s) { return String(s || '').replace(/\s+/g, ' ').trim(); };
+  const out = ['FOTOGRAFIAS DA ENVOLVENTE', key, 'Orientação em graus a partir do norte magnético (0 = norte, 90 = este).'];
+  const principal = envPrincipalId(env);
+  env.facades.filter(envFacadeHasContent).forEach(function(f, i) {
+    const div = oneLine(f.divisao), tipo = ENV_TIPOS[f.tipo] || '';
+    out.push('', '=== FACHADA ' + (i + 1) + ': ' + div + (f.id === principal ? ' (principal)' : '') + ' ===');
+    if (oneLine(f.evitar)) out.push('Vista a evitar no anúncio: ' + oneLine(f.evitar));
+    Object.keys(ENV_POS).forEach(function(pos) {
+      envPhotosAt(f, pos).forEach(function(p) {
+        out.push('', 'Ficheiro: ' + p.name, 'Divisão: ' + div, 'Tipo: ' + tipo, 'Posição: ' + pos,
+          'Data e hora: ' + envDateTime(p.takenAt), 'Orientação (graus): ' + (p.heading == null ? '' : p.heading));
+      });
+      const m = f.motivos[pos];
+      if (m) out.push('', 'Não foi possível fotografar', 'Divisão: ' + div, 'Tipo: ' + tipo, 'Posição: ' + pos,
+        'Motivo: ' + oneLine(envMotivoText(m)), 'Data e hora: ' + envDateTime(m.ts));
+    });
+  });
+  return out.join('\r\n') + '\r\n';
+}
+
+// ── Gravação no aparelho e envio para o Drive ───────────────────
+function envWaiting(p) { return !p.driveId && p.dev === ENV_DEVICE && !p.lost; }
+function envPendingCurrent() { return state.envolvente ? envAllPhotos(state.envolvente).filter(envWaiting).length : 0; }
+function envPendingUploads() {
+  const all = envStoreRead();
+  let n = envPendingCurrent();
+  Object.keys(all).forEach(function(k) { if (k !== state.sessionKey && all[k].env) n += envAllPhotos(all[k].env).filter(envWaiting).length; });
+  return n;
+}
+function envNeedsSync(key, env, rec) {
+  if (!env || !env.opened) return false;
+  return !rec.folderMade || env.apagar.length > 0 || rec.txtSent !== envText(key, env) ||
+    envAllPhotos(env).some(function(p) { return envWaiting(p) || (p.driveId && p.driveName !== p.name); });
+}
+function envVisitsToSync() {
+  const all = envStoreRead();
+  return Object.keys(all).filter(function(k) {
+    return envNeedsSync(k, k === state.sessionKey ? state.envolvente : all[k].env, all[k]);
+  });
+}
+
+function envChanged() {
+  saveState();
+  envScheduleSync(1500);
+}
+
+let _envTimer = null;
+function envScheduleSync(ms) {
+  clearTimeout(_envTimer);
+  _envTimer = setTimeout(function() { envRun(envSyncAll); }, ms);
+}
+
+async function envSyncAll() {
+  const key = state.sessionKey, env = state.envolvente;
+  if (key && env && env.opened) await envSaveLocal(key, env);
+  if (!driveState.connected) return;
+  for (const k of envVisitsToSync()) {
+    if (!driveState.connected) break;
+    try { await envSyncVisit(k); }
+    catch (e) { console.warn('Envio da envolvente (' + k + '):', e); }
+  }
+  updateSyncBadge();
+}
+
+// Nomes corrigidos e, na APK, o envolvente.txt na pasta do telemóvel (funciona sem rede)
+const _envLocalText = {};
+async function envSaveLocal(key, env) {
+  for (const p of envAllPhotos(env)) {
+    if (p.dev !== ENV_DEVICE || p.lost || !p.local) continue;
+    const cut = p.local.lastIndexOf('/') + 1;
+    if (p.local.slice(cut) === p.name) continue;
+    const to = p.local.slice(0, cut) + p.name;
+    try { await envFs.rename(p.local, to); p.local = to; saveState(); }
+    catch (e) { console.warn('Nome no aparelho:', e); }
+  }
+  if (!IS_NATIVE) return;
+  const text = envText(key, env);
+  if (_envLocalText[key] === text) return;
+  try {
+    await (await envNative()).writeText({ path: envDir(key) + '/' + ENV_TXT, text: text });
+    _envLocalText[key] = text;
+  } catch (e) { console.warn('envolvente.txt no telemóvel:', e); }
+}
+
+async function envListFolder(folderId) {
+  const q = "'" + folderId + "' in parents and trashed=false";
+  const res = await driveApiFetch(DRIVE_API_FILES + '?q=' + encodeURIComponent(q) + '&fields=files(id,name,size)&pageSize=1000');
+  if (!res.ok) throw new Error('Erro ao listar a pasta da envolvente (' + res.status + ')');
+  return (await res.json()).files || [];
+}
+
+async function envSyncVisit(key) {
+  const isCurrent = function() { return state.sessionKey === key; };
+  let parentId;
+  if (isCurrent()) {
+    if (buildProjectFolderName() !== key) return;      // o ID/morada está a ser editado
+    await ensureSessionReadFromDrive();                // a visita pode já existir no Drive
+    parentId = (await ensureProjectFolders()).parentFolderId;
+  } else {
+    parentId = await findOrCreateFolder(key, null);
+  }
+  const env = isCurrent() ? state.envolvente : (envStoreRead()[key] || {}).env;
+  if (!env || !env.opened) return;
+  // Guarda o progresso; se entretanto a visita passou a ser (ou deixou de ser) a atual, junta-o à cópia viva
+  const persist = function() {
+    if (isCurrent()) {
+      if (state.envolvente !== env) state.envolvente = envMerge(state.envolvente, env, false);
+      saveState();
+    } else envStoreUpdate(key, { env: env });
+    if (isCurrent()) envRefresh();
+  };
+
+  const folderId = await findOrCreateFolder(ENV_FOLDER, parentId);
+  envStoreUpdate(key, { folderMade: true });
+  const files = await envListFolder(folderId);
+
+  for (const id of env.apagar.slice()) {
+    const res = await driveApiFetch(DRIVE_API_FILES + '/' + id, { method: 'DELETE' });
+    if (!res.ok && res.status !== 404) throw new Error('Erro ao apagar fotografia (' + res.status + ')');
+    env.apagar = env.apagar.filter(function(x) { return x !== id; });
+    const k = files.findIndex(function(x) { return x.id === id; });
+    if (k >= 0) files.splice(k, 1);
+    persist();
+  }
+
+  const taken = function(except) { return files.filter(function(x) { return x.id !== except; }).map(function(x) { return x.name; }); };
+  for (const f of env.facades.slice()) for (const p of f.photos.slice()) {
+    if (p.driveId && p.driveName !== p.name) {
+      const name = envFreeName(p.name.replace(/\.jpg$/, ''), taken(p.driveId));
+      const res = await driveApiFetch(DRIVE_API_FILES + '/' + p.driveId + '?fields=id,name', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name }),
+      });
+      if (!res.ok && res.status !== 404) throw new Error('Erro ao mudar o nome no Drive (' + res.status + ')');
+      p.name = p.driveName = name;
+      const x = files.find(function(y) { return y.id === p.driveId; });
+      if (x) x.name = name;
+      persist();
+      continue;
+    }
+    if (!envWaiting(p)) continue;
+    const blob = await envFs.read(p.local);
+    if (!blob) { p.lost = true; persist(); continue; }
+    // Já lá está (a app fechou entre o envio e o registo)? Liga em vez de repetir.
+    const known = envAllPhotos(env).map(function(x) { return x.driveId; });
+    let file = files.find(function(x) { return x.name === p.name && +x.size === blob.size && known.indexOf(x.id) === -1; });
+    if (!file) {
+      const name = envFreeName(p.name.replace(/\.jpg$/, ''), taken());
+      const form = new FormData();
+      form.append('metadata', new Blob([JSON.stringify({ name: name, parents: [folderId], mimeType: 'image/jpeg' })], { type: 'application/json' }));
+      form.append('file', blob);
+      const res = await driveApiFetch(DRIVE_UPLOAD_FILES + '?uploadType=multipart&fields=id,name,size', { method: 'POST', body: form });
+      if (!res.ok) throw new Error('Erro ao enviar fotografia da envolvente (' + res.status + ')');
+      file = await res.json();
+      files.push(file);
+    }
+    const renamedMeanwhile = p.name !== file.name && file.name.indexOf(p.name.replace(/\.jpg$/, '')) !== 0;
+    p.driveId = file.id;
+    p.driveName = file.name;
+    if (!renamedMeanwhile) p.name = file.name;
+    persist();
+  }
+
+  const live = isCurrent() ? state.envolvente : env;
+  if (!live) return;
+  const text = envText(key, live);
+  if ((envStoreRead()[key] || {}).txtSent !== text) {
+    await upsertFileInDrive(ENV_TXT, new Blob([text], { type: 'text/plain' }), folderId, 'text/plain');
+    envStoreUpdate(key, { txtSent: text });
+  }
+}
+
+// Rede de segurança: repete o que falhou; na APK volta a ligar-se em silêncio quando houver rede
+setInterval(function() { if (driveState.connected && envVisitsToSync().length) envRun(envSyncAll); }, 20000);
+if (IS_NATIVE) {
+  const reconnect = function() {
+    if (document.visibilityState === 'visible' && !driveState.connected && envVisitsToSync().length) nativeSilentConnect(8000);
+  };
+  setInterval(reconnect, 60000);
+  document.addEventListener('visibilitychange', reconnect);
+}
+
+// Visitas antigas já enviadas: liberta o espaço no aparelho (as originais estão no Drive)
+appReady.then(function() {
+  return envRun(async function() {
+    const all = envStoreRead();
+    for (const key of Object.keys(all)) {
+      const rec = all[key];
+      if (key === state.sessionKey || !rec.env || Date.now() - (rec.ts || 0) < ENV_STORE_DAYS * 86400000 || envNeedsSync(key, rec.env, rec)) continue;
+      await envDeleteLocalFiles(key, rec.env);
+      const now = envStoreRead();
+      delete now[key];
+      envStoreWrite(now);
+    }
+  });
+});
+
+// ── Captura ─────────────────────────────────────────────────────
+async function envShoot(fid, pos) {
+  const f = envFacade(fid);
+  if (!f || envCapturing) return;
+  if (!(f.divisao || '').trim()) { showToast('Indica primeiro a divisão.'); const i = document.getElementById('evdiv-' + fid); if (i) i.focus(); return; }
+  if (!f.tipo) { showToast('Indica primeiro o tipo: janela, varanda ou marquise.'); return; }
+  envFixNames(state.envolvente, f);
+  if (!IS_NATIVE) {
+    envWebShot = { fid: fid, pos: pos };
+    document.getElementById('photo-source-modal').style.display = 'flex';
+    return;
+  }
+  envCapturing = true;
+  try {
+    saveState();     // o Android pode fechar a app enquanto a câmara está aberta
+    const res = await (await envNative()).capture({
+      dir: envDir(state.sessionKey),
+      base: envBaseName(f, pos),
+      taken: envAllPhotos(state.envolvente).map(function(p) { return p.name; }),
+      token: envRandomId(),
+      ctx: { key: state.sessionKey, fid: fid, pos: pos },
+    });
+    envReceiveNative(res, false);
+  } catch (err) {
+    if (!err || err.code !== 'cancelled') {
+      console.warn('Câmara da envolvente:', err);
+      showToast((err && err.message) || 'Não foi possível tirar a fotografia.');
+    }
+  } finally { envCapturing = false; }
+}
+
+function envReceiveNative(res, restored) {
+  const ctx = res.ctx || {};
+  const photo = { pid: envRandomId(), pos: ctx.pos, name: res.name, local: res.path, dev: ENV_DEVICE, takenAt: res.takenAt, heading: res.heading == null ? null : res.heading, driveId: null };
+  if (state.sessionKey !== ctx.key || !envAddPhoto(ctx.fid, photo)) {
+    showToast('Fotografia recuperada, mas sem destino: tira-a novamente.');
+    return;
+  }
+  if (restored) showToast('Fotografia recuperada depois de o Android fechar a app.');
+}
+
+async function envReceiveWebFiles(files) {
+  const shot = envWebShot, f = envFacade(shot.fid), file = files[0];
+  envWebShot = null;
+  if (!f || !file) return;
+  if (file.type !== 'image/jpeg') { showToast('A fotografia tem de ser JPG.'); return; }
+  if (files.length > 1) showToast('Foi usada só a primeira fotografia escolhida.');
+  try {
+    const exif = await envReadExif(file).catch(function() { return {}; });
+    const key = state.sessionKey;
+    const name = envFreeName(envBaseName(f, shot.pos), envAllPhotos(state.envolvente).map(function(p) { return p.name; }));
+    const pid = envRandomId();
+    // Cópia dos bytes: o ficheiro da câmara pode desaparecer. A pasta com o pid evita substituir outro ficheiro.
+    const copy = new Blob([await file.arrayBuffer()], { type: 'image/jpeg' });
+    const path = envDir(key) + '/' + pid + '/' + name;
+    await envDbRun('readwrite', function(s) { return s.put(copy, path); });
+    envAddPhoto(shot.fid, { pid: pid, pos: shot.pos, name: name, local: path, dev: ENV_DEVICE,
+      takenAt: exif.takenAt || file.lastModified || Date.now(), heading: exif.heading == null ? null : exif.heading, driveId: null });
+  } catch (e) {
+    console.error('Guardar fotografia da envolvente:', e);
+    showToast('Não foi possível guardar a fotografia neste browser (sem espaço?).');
+  }
+}
+
+function envAddPhoto(fid, photo) {
+  const f = envFacade(fid);
+  if (!f) return false;
+  f.photos.push(photo);
+  delete f.motivos[photo.pos];
+  // A partir daqui a fachada principal não muda sozinha por se corrigir o nome de uma divisão
+  if (photo.pos !== 'frente') state.envolvente.principal = envPrincipalId(state.envolvente);
+  envChanged();
+  envRefresh();
+  return true;
+}
+
+// Data e orientação gravadas pela câmara no próprio JPEG (EXIF)
+async function envReadExif(file) {
+  const v = new DataView(await file.slice(0, 262144).arrayBuffer());
+  const out = {};
+  if (v.getUint16(0) !== 0xFFD8) return out;
+  let o = 2;
+  while (o + 10 < v.byteLength && v.getUint8(o) === 0xFF && v.getUint8(o + 1) !== 0xDA) {
+    if (v.getUint8(o + 1) === 0xE1 && v.getUint32(o + 4) === 0x45786966) break;
+    o += 2 + v.getUint16(o + 2);
+  }
+  if (o + 10 >= v.byteLength || v.getUint8(o + 1) !== 0xE1) return out;
+  const t = o + 10, le = v.getUint16(t) === 0x4949;
+  const u16 = function(p) { return v.getUint16(t + p, le); }, u32 = function(p) { return v.getUint32(t + p, le); };
+  const find = function(ifd, tag) {
+    for (let i = 0, n = u16(ifd); i < n; i++) if (u16(ifd + 2 + i * 12) === tag) return ifd + 2 + i * 12;
+    return 0;
+  };
+  const exif = find(u32(4), 0x8769), gps = find(u32(4), 0x8825);
+  const date = exif && find(u32(exif + 8), 0x9003);
+  if (date) {
+    let s = '';
+    for (let i = 0; i < 19; i++) s += String.fromCharCode(v.getUint8(t + u32(date + 8) + i));
+    const m = /^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)$/.exec(s);
+    if (m && +m[1] > 2000) out.takenAt = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
+  }
+  const dir = gps && find(u32(gps + 8), 0x0011);
+  if (dir) {
+    const deg = u32(u32(dir + 8)) / u32(u32(dir + 8) + 4);
+    if (deg >= 0 && deg <= 360) out.heading = Math.round(deg) % 360;
+  }
+  return out;
+}
+
+// ── Ecrã ────────────────────────────────────────────────────────
+// Ecrã da visita: o passo da envolvente enquanto não estiver completo; depois, a checklist
+function showVisitScreen() {
+  if (envLocked()) envManual = false;
+  if (state.envolvente && (envLocked() || envManual)) {
+    if (!state.envolvente.opened) { state.envolvente.opened = true; envChanged(); }
+    const next = envMissingFacade();
+    if (!envFacade(envOpenFacade)) envOpenFacade = next ? next.id : null;
+    envRender();
+    showScreen('envolvente-screen');
+  } else {
+    envManual = false;
+    renderChecklist();
+    showScreen('checklist-screen');
+  }
+}
+function envMissingFacade() {
+  const env = state.envolvente;
+  return env.facades.find(function(f) { return !envFacadeComplete(env, f); });
+}
+function envOpenFromCard() { envManual = true; envOpenFacade = null; showVisitScreen(); }
+function envBack() {
+  if (envLocked()) { goHome(); return; }
+  envManual = false;
+  showVisitScreen();
+  hydrateChecklistPhotos();
+}
+function envContinue() {
+  const env = state.envolvente;
+  if (!envManual && !envComplete(env)) return;
+  env.unlocked = true;
+  envManual = false;
+  envChanged();
+  showVisitScreen();
+  hydrateChecklistPhotos();
+}
+
+function envCount(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+
+function envCardHtml() {
+  const env = state.envolvente;
+  if (!env) return '';
+  const photos = envAllPhotos(env).filter(function(p) { return !p.lost; }).length;
+  const motivos = env.facades.reduce(function(n, f) { return n + Object.keys(f.motivos).length; }, 0);
+  const ok = envComplete(env);
+  return `<div class="section-block ev-card${ok ? '' : ' todo'}" id="ev-card" onclick="envOpenFromCard()">
+    <div class="section-header"><div class="section-icon">🌳</div>
+      <div class="section-name-wrap"><div class="section-name">Fotografias da envolvente</div>
+        <div class="section-meta${ok ? ' done' : ''}">${ok ? '✓ ' : 'Incompleto · '}${envCount(env.facades.length, 'fachada', 'fachadas')} · ${envCount(photos, 'fotografia', 'fotografias')}${motivos ? ' · ' + envCount(motivos, 'motivo', 'motivos') : ''}</div></div>
+      <div class="ev-card-link">Ver / corrigir</div></div></div>`;
+}
+
+function envPhotoStatus(p) {
+  if (p.lost) return 'ficheiro em falta: repete a fotografia';
+  if (p.driveId) return 'no Drive ✓';
+  return p.dev === ENV_DEVICE ? 'guardada aqui, por enviar' : 'por enviar no aparelho onde foi tirada';
+}
+
+function envSlotHtml(f, pos) {
+  const photos = envPhotosAt(f, pos), m = f.motivos[pos];
+  const done = envSlotDone(f, pos);
+  const sub = m ? 'Não foi possível: ' + envMotivoText(m) : (done ? envCount(photos.length, 'fotografia', 'fotografias') : 'obrigatória');
+  return `<div class="ev-slot${m ? ' no' : done ? ' ok' : ''}">
+    <div class="ev-slot-row"><div class="ev-slot-name">${ENV_POS[pos]}<span>${escapeHtml(sub)}</span></div>
+      <button type="button" class="ev-shoot" onclick="envShoot('${f.id}','${pos}')">${photos.length ? 'Repetir' : '📷 Fotografar'}</button>
+      ${photos.length ? '' : `<button type="button" class="ev-no" onclick="envOpenMotivo('${f.id}','${pos}')">${m ? 'Alterar motivo' : 'Não foi possível'}</button>`}</div>
+    ${photos.map(function(p) {
+      const src = photoBlobCache['env_' + p.pid] || '';
+      return `<div class="ev-photo"><div onclick="envView('${f.id}','${p.pid}')">${src ? `<img class="photo-thumb" src="${src}" alt="">` : `<div class="photo-thumb ph" id="evth-${p.pid}">📷</div>`}</div>
+        <div><b>${escapeHtml(p.name)}</b>${envDateTime(p.takenAt)}${p.heading == null ? '' : ' · ' + p.heading + '°'}<br>${envPhotoStatus(p)}</div>
+        <button type="button" class="ev-del" aria-label="Apagar fotografia" onclick="envRemovePhoto('${f.id}','${p.pid}')">×</button></div>`;
+    }).join('')}</div>`;
+}
+
+function envFacadeMeta(env, f) {
+  if (!(f.divisao || '').trim()) return 'Falta a divisão';
+  if (!f.tipo) return 'Falta o tipo';
+  const n = envMissing(env, f).length;
+  return n ? 'Falta' + (n > 1 ? 'm ' : ' ') + envCount(n, 'fotografia', 'fotografias') : 'Completa';
+}
+
+function envRender() {
+  const env = state.envolvente;
+  if (!env) return;
+  const logo = document.getElementById('ev-logo');
+  if (!logo.src) logo.src = document.querySelector('#checklist-screen .hdr-logo-sm').src;
+  const principal = envPrincipalId(env);
+  document.getElementById('ev-wrap').innerHTML = `<div class="ev-help">${ENV_HELP}</div>
+    <div class="ev-count"><span>Quantas fachadas têm janelas, varandas ou marquises?</span>
+      <button type="button" class="ev-step" aria-label="Menos uma fachada" onclick="envSetCount(-1)">−</button><b>${env.facades.length}</b>
+      <button type="button" class="ev-step" aria-label="Mais uma fachada" onclick="envSetCount(1)">+</button></div>` +
+    env.facades.map(function(f, i) {
+      const isMain = f.id === principal;
+      // Fotografias laterais tiradas quando a fachada era a principal continuam à vista
+      const slots = Object.keys(ENV_POS).filter(function(pos) { return pos === 'frente' || isMain || envPhotosAt(f, pos).length; });
+      return `<div class="section-block${f.id === envOpenFacade ? ' open' : ''}" id="evf-${f.id}">
+        <div class="section-header" onclick="envToggle('${f.id}')"><div class="section-icon">🪟</div>
+          <div class="section-name-wrap"><div class="section-name" id="evname-${f.id}"></div><div class="section-meta" id="evmeta-${f.id}"></div></div>
+          <div class="section-chevron">▾</div></div>
+        <div class="section-body">
+          <label class="field-label" for="evdiv-${f.id}">Divisão</label>
+          <input type="text" class="field-input" id="evdiv-${f.id}" list="ev-divisoes" maxlength="40" placeholder="ex.: Sala" value="${escapeHtml(f.divisao)}" oninput="envSetText('${f.id}','divisao',this.value)" onchange="envDivisaoDone('${f.id}')">
+          <div class="field-label ev-gap">Tipo</div>
+          <div class="choice-group cols-3">${Object.keys(ENV_TIPOS).map(function(t) {
+            return `<button type="button" class="choice-btn${f.tipo === t ? ' active' : ''}" onclick="envSetTipo('${f.id}','${t}')">${ENV_TIPOS[t]}</button>`;
+          }).join('')}</div>
+          <button type="button" class="ev-main" onclick="envSetPrincipal('${f.id}')">${isMain ? '★ Fachada principal: frente, esquerda e direita' : '☆ Tornar esta a fachada principal'}</button>
+          ${slots.map(function(pos) { return envSlotHtml(f, pos); }).join('')}
+          <label class="field-label ev-gap" for="evev-${f.id}">Vista a evitar no anúncio (opcional)</label>
+          <input type="text" class="field-input" id="evev-${f.id}" maxlength="200" placeholder="ex.: cemitério, obra, traseiras degradadas" value="${escapeHtml(f.evitar)}" oninput="envSetText('${f.id}','evitar',this.value)">
+          <button type="button" class="ev-remove" onclick="envRemoveFacade('${f.id}')">Remover esta fachada</button>
+        </div></div>`;
+    }).join('');
+  envUpdateLabels();
+  envLoadThumbs();
+}
+
+function envUpdateLabels() {
+  const env = state.envolvente;
+  let total = 0, missing = 0;
+  env.facades.forEach(function(f, i) {
+    total += envPositions(env, f).length;
+    missing += envMissing(env, f).length;
+    const name = document.getElementById('evname-' + f.id), meta = document.getElementById('evmeta-' + f.id);
+    if (name) name.textContent = (i + 1) + '. ' + ((f.divisao || '').trim() || 'Fachada');
+    if (meta) { meta.textContent = envFacadeMeta(env, f); meta.classList.toggle('done', envFacadeComplete(env, f)); }
+  });
+  document.getElementById('ev-progress-fill').style.width = (total ? (total - missing) / total * 100 : 0) + '%';
+  const waiting = envPendingCurrent();
+  document.getElementById('ev-progress-label').textContent = (total - missing) + ' / ' + total + ' concluídas' +
+    (waiting ? ' · ' + envCount(waiting, 'fotografia por enviar', 'fotografias por enviar') : '');
+  const btn = document.getElementById('ev-next');
+  const ok = envComplete(env);
+  btn.disabled = !ok && !envManual;
+  btn.textContent = envManual ? 'Concluído' : ok ? 'Continuar para a visita' : !env.facades.length ? 'Indica as fachadas' :
+    missing ? 'Falta' + (missing > 1 ? 'm ' : ' ') + envCount(missing, 'fotografia', 'fotografias') : 'Falta a divisão ou o tipo';
+  updateSyncBadge();
+}
+
+// Redesenha sem fechar o teclado a quem está a escrever (fica para quando sair do campo)
+function envRefresh() {
+  if (!document.getElementById('envolvente-screen').classList.contains('active') || !state.envolvente) return;
+  const el = document.activeElement;
+  if (el && el.tagName === 'INPUT' && document.getElementById('ev-wrap').contains(el)) {
+    envUpdateLabels();
+    el.addEventListener('blur', function() { setTimeout(envRefresh, 300); }, { once: true });
+    return;
+  }
+  envRender();
+}
+
+async function envLoadThumbs() {
+  for (const p of envAllPhotos(state.envolvente)) {
+    const k = 'env_' + p.pid;
+    if (photoBlobCache[k] || p.lost || p.thumbBusy) continue;
+    Object.defineProperty(p, 'thumbBusy', { value: true, configurable: true });   // não enumerável: não vai para o JSON
+    let url = null;
+    try {
+      let blob = p.dev === ENV_DEVICE ? await envFs.read(p.local).catch(function() { return null; }) : null;
+      if (!blob && p.driveId && driveState.connected) blob = await fetchPhotoFullBlob(p.driveId);
+      if (blob) {
+        url = URL.createObjectURL(blob);
+        photoBlobCache[k] = await downscaleImageToObjectUrl(url, PHOTO_THUMB_MAX_DIM);
+        const ph = document.getElementById('evth-' + p.pid);
+        if (ph) { const img = document.createElement('img'); img.className = 'photo-thumb'; img.alt = ''; img.src = photoBlobCache[k]; ph.replaceWith(img); }
+      }
+    } catch (e) { console.warn('Miniatura da envolvente:', e); }
+    finally { if (url) URL.revokeObjectURL(url); delete p.thumbBusy; }
+  }
+}
+
+async function envView(fid, pid) {
+  const f = envFacade(fid), p = f && f.photos.find(function(x) { return x.pid === pid; });
+  if (!p || p.lost) return;
+  openPhotoEntry({ driveId: p.dev === ENV_DEVICE ? null : p.driveId }, photoBlobCache['env_' + pid]);
+  if (p.dev !== ENV_DEVICE) return;
+  const token = _viewerToken;
+  const blob = await envFs.read(p.local).catch(function() { return null; });
+  if (!blob || token !== _viewerToken) return;
+  _viewerObjectUrl = URL.createObjectURL(blob);
+  document.getElementById('photo-modal-img').src = _viewerObjectUrl;
+}
+
+// ── Ações ───────────────────────────────────────────────────────
+function envToggle(fid) { envOpenFacade = envOpenFacade === fid ? null : fid; envRender(); }
+
+function envSetCount(delta) {
+  const env = state.envolvente;
+  if (delta > 0) {
+    if (env.facades.length >= 20) return;
+    const f = { id: envRandomId(), divisao:'', tipo:'', evitar:'', photos:[], motivos:{} };
+    env.facades.push(f);
+    if (!envFacade(envOpenFacade) || envFacadeComplete(env, envFacade(envOpenFacade))) envOpenFacade = f.id;
+  } else {
+    const last = env.facades[env.facades.length - 1];
+    if (last) envRemoveFacade(last.id);
+    return;
+  }
+  envChanged();
+  envRender();
+}
+
+function envRemoveFacade(fid) {
+  const env = state.envolvente, f = envFacade(fid);
+  if (!f) return;
+  const n = f.photos.length;
+  if (envFacadeHasContent(f) && !confirm('Remover a fachada "' + ((f.divisao || '').trim() || 'sem nome') + '"?' +
+    (n ? '\n' + envCount(n, 'fotografia é apagada', 'fotografias são apagadas') + ' também do Drive.' : ''))) return;
+  env.facades = env.facades.filter(function(x) { return x !== f; });
+  f.photos.forEach(envDiscardPhoto);
+  envChanged();
+  envRender();
+}
+
+function envRemovePhoto(fid, pid) {
+  const f = envFacade(fid), p = f && f.photos.find(function(x) { return x.pid === pid; });
+  if (!p || !confirm('Apagar ' + p.name + '?\nTambém é apagada do Drive.')) return;
+  f.photos = f.photos.filter(function(x) { return x !== p; });
+  envDiscardPhoto(p);
+  envChanged();
+  envRender();
+}
+
+// Entra na fila: se a fotografia estiver a ser enviada, só é apagada depois de o envio acabar
+function envDiscardPhoto(p) {
+  const key = state.sessionKey;
+  const mark = function() {
+    if (!p.driveId || state.sessionKey !== key || !state.envolvente || state.envolvente.apagar.indexOf(p.driveId) !== -1) return;
+    state.envolvente.apagar.push(p.driveId);
+    envChanged();
+  };
+  const k = 'env_' + p.pid;
+  if (photoBlobCache[k]) { URL.revokeObjectURL(photoBlobCache[k]); delete photoBlobCache[k]; }
+  if (p.driveId) { mark(); }
+  envRun(async function() {
+    if (p.dev === ENV_DEVICE && p.local) await envFs.remove(p.local).catch(function(e) { console.warn(e); });
+    mark();
+  });
+}
+
+function envSetText(fid, field, value) {
+  const f = envFacade(fid);
+  if (!f) return;
+  f[field] = value;
+  envChanged();
+  envUpdateLabels();
+}
+function envDivisaoDone(fid) {
+  const f = envFacade(fid);
+  if (!f || !(f.divisao || '').trim()) return;
+  envFixNames(state.envolvente, f);
+  envChanged();
+  setTimeout(envRefresh, 300);   // depois do toque que tirou o foco do campo
+}
+function envSetTipo(fid, tipo) { envFacade(fid).tipo = tipo; envChanged(); envRender(); }
+function envSetPrincipal(fid) { state.envolvente.principal = fid; envChanged(); envRender(); }
+
+// ── "Não foi possível" ──────────────────────────────────────────
+function envMotivoOpen() { return document.getElementById('env-motivo-modal').style.display === 'flex'; }
+function envCloseMotivo() { document.getElementById('env-motivo-modal').style.display = 'none'; envMotivoFor = null; }
+function envOpenMotivo(fid, pos) {
+  const f = envFacade(fid), m = f.motivos[pos];
+  envMotivoFor = { fid: fid, pos: pos };
+  document.getElementById('evm-title').textContent = 'Não foi possível · ' + ((f.divisao || '').trim() || 'Fachada') + ' · ' + ENV_POS[pos];
+  document.getElementById('evm-options').innerHTML = Object.keys(ENV_MOTIVOS).map(function(k) {
+    return `<button type="button" class="psm-btn${m && m.tipo === k ? ' primary' : ''}" onclick="envPickMotivo('${k}')">${ENV_MOTIVOS[k]}</button>`;
+  }).join('') + (m ? '<button type="button" class="psm-btn" onclick="envClearMotivo()">Retirar o motivo</button>' : '');
+  document.getElementById('evm-options').style.display = '';
+  document.getElementById('evm-outro').style.display = 'none';
+  document.getElementById('evm-texto').value = m && m.texto || '';
+  document.getElementById('evm-all').checked = false;
+  const others = envMissing(state.envolvente, f).filter(function(x) { return x !== pos; });
+  document.getElementById('evm-all-row').style.display = others.length ? '' : 'none';
+  document.getElementById('env-motivo-modal').style.display = 'flex';
+}
+function envPickMotivo(tipo) {
+  if (tipo !== 'outro') { envSaveMotivo({ tipo: tipo }); return; }
+  document.getElementById('evm-options').style.display = 'none';
+  document.getElementById('evm-outro').style.display = '';
+  document.getElementById('evm-texto').focus();
+}
+function envSaveOutro() {
+  const texto = document.getElementById('evm-texto').value.trim();
+  if (!texto) { showToast('Escreve o motivo.'); return; }
+  envSaveMotivo({ tipo: 'outro', texto: texto });
+}
+function envSaveMotivo(m) {
+  const f = envMotivoFor && envFacade(envMotivoFor.fid);
+  if (!f) { envCloseMotivo(); return; }
+  const list = [envMotivoFor.pos];
+  if (document.getElementById('evm-all').checked) envMissing(state.envolvente, f).forEach(function(p) { if (list.indexOf(p) === -1) list.push(p); });
+  list.forEach(function(pos) { f.motivos[pos] = Object.assign({ ts: Date.now() }, m); });
+  if (list.some(function(p) { return p !== 'frente'; })) state.envolvente.principal = envPrincipalId(state.envolvente);
+  envCloseMotivo();
+  envChanged();
+  envRender();
+}
+function envClearMotivo() {
+  const f = envFacade(envMotivoFor.fid);
+  delete f.motivos[envMotivoFor.pos];
+  envCloseMotivo();
+  envChanged();
+  envRender();
+}
+document.getElementById('env-motivo-modal').addEventListener('click', function(e) { if (e.target === this) envCloseMotivo(); });
+
 
 // ════════════════════════════════════════
 //  PDF — primitivas partilhadas (reaproveitadas da Vistoria Final de Obra)
@@ -3109,12 +4096,12 @@ document.getElementById('photo-modal').addEventListener('click', function(e) {
   const saved = loadState();
   if (saved && saved.state) {
     state = normalizeState(saved.state);
-    if (!state.sessionKey) state.sessionKey = buildProjectFolderName();   // sessão gravada por uma versão anterior
+    if (!state.sessionKey && sessionHasData()) state.sessionKey = buildProjectFolderName();   // sessão gravada por uma versão anterior
     lastLocalTs = saved.ts || 0;
     activeFlow = saved.activeFlow || null;
     fillHeaderInputs();
     if (activeFlow === 'checklist') {
-      updateAppHeaders(); renderChecklist(); showScreen('checklist-screen');
+      updateAppHeaders(); showVisitScreen();
     } else if (activeFlow === 'premissas') {
       updateAppHeaders(); renderPremissas(); showScreen('premissas-screen');
     }
