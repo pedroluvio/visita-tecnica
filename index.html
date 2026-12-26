@@ -112,6 +112,8 @@
   .drive-dot.on { background: var(--sim); }
   .drive-bar-text { flex: 1; color: var(--text-muted); }
   .drive-bar.connected .drive-bar-text { color: var(--sim); }
+  .drive-parked { margin-top: 6px; font-size: 12.5px; font-weight: 700; color: var(--parcial); text-align: center; }
+  .drive-parked:empty { display: none; }
   .drive-connect-btn { font-size: 12px; font-weight: 700; color: var(--navy); text-decoration: underline; }
 
   .home-utility-row { display: flex; gap: 8px; margin-top: 12px; }
@@ -375,6 +377,7 @@
         <div class="drive-bar-text" id="drive-bar-text">Google Drive não ligado</div>
         <div class="drive-connect-btn" id="drive-connect-label">Ligar</div>
       </div>
+      <div class="drive-parked" id="drive-parked"></div>
 
       <div class="home-utility-row">
         <button class="home-utility-btn" onclick="exportSessionFile()">⭳ Guardar sessão</button>
@@ -933,12 +936,15 @@ function setDriveStatus(s) {
 // Drive ✓ = tudo gravado no dados.json · Drive ⟳ = há alterações por gravar
 function updateSyncBadge() {
   const s = driveState.status;
-  const pending = dirtyRev > savedRev || !!_driveSavePromise || envPendingUploads() > 0;
+  const pending = dirtyRev > savedRev || !!_driveSavePromise || envPendingUploads() > 0 || visitParkedKeys().length > 0;
   const pillText = s === 'connected' ? (pending ? 'Drive ⟳' : 'Drive ✓') : (s === 'connecting' ? 'Drive…' : 'Drive');
   ['cl-drive-label','pf-drive-label','ev-drive-label'].forEach(function(id) {
     const l = document.getElementById(id);
     if (l) l.textContent = pillText;
   });
+  const n = visitParkedKeys().length;
+  const parkedEl = document.getElementById('drive-parked');
+  if (parkedEl) parkedEl.textContent = !n ? '' : (n === 1 ? '1 visita anterior por enviar' : n + ' visitas anteriores por enviar');
 }
 
 // Chamado quando o Drive acabou de ligar (login nativo ou regresso do login Google):
@@ -957,12 +963,14 @@ async function onDriveConnected() {
 function handleDriveBarClick() {
   if (driveState.status === 'connecting') return;
   if (driveState.connected) {
-    if (envPendingUploads()) envScheduleSync(0);
+    if (envPendingUploads() || visitParkedKeys().length) envScheduleSync(0);
     if (dirtyRev > savedRev || _driveSavePromise) {
       showToast('A gravar alterações no Drive…');
       flushDriveSave().then(function(ok) { if (ok) flashAutosaveIndicator(); else showToast('Ainda não foi possível gravar no Drive — nova tentativa em breve.'); });
     } else if (envPendingUploads()) {
       showToast('A enviar as fotografias da envolvente…');
+    } else if (visitParkedKeys().length) {
+      showToast('A enviar as visitas anteriores…');
     } else {
       showToast('Drive ligado e sincronizado' + (driveState.projectFolderName ? ' — ' + driveState.projectFolderName : '') + '.');
     }
@@ -1381,8 +1389,118 @@ function saveState() {
     _storage().setItem(SAVE_KEY, JSON.stringify(obj, null, 2));
     lastLocalTs = obj.ts;
   } catch(e) {}
+  visitStoreCurrent(lastLocalTs || Date.now());
   envStoreCurrent();
   markDirty();
+}
+
+// ── Uma cópia por visita, até chegar ao Drive ──
+// SAVE_KEY guarda só a visita aberta: ao começar outra, a anterior era substituída e,
+// sem rede, perdiam-se as respostas que ainda não estavam no dados.json. Agora cada
+// visita com alterações por enviar tem a sua própria cópia, que só é apagada quando o
+// Drive confirma a gravação (ou quando o utilizador usa "Limpar").
+const VISIT_PREFIX = 'visita_tecnica_por_enviar_v1:';      // + visita -> { sig, ts, header, state }
+const VISIT_SENT_KEY = 'visita_tecnica_enviadas_v1';       // { visita: { sig, ts, header } } — o que o Drive já tem
+const VISIT_SENT_MAX = 100;
+
+function visitRead(key) { try { return JSON.parse(_storage().getItem(VISIT_PREFIX + key) || 'null'); } catch (e) { return null; } }
+function visitForget(key) { try { _storage().removeItem(VISIT_PREFIX + key); } catch (e) {} }
+function visitPendingKeys() {
+  const st = _storage(), out = [];
+  for (let i = 0; i < st.length; i++) {
+    const k = st.key(i);
+    if (k.indexOf(VISIT_PREFIX) === 0) out.push(k.slice(VISIT_PREFIX.length));
+  }
+  return out;
+}
+// Visitas por enviar que não são a que está aberta
+function visitParkedKeys() { return visitPendingKeys().filter(function(k) { return k !== state.sessionKey; }); }
+function visitSentAll() { try { return JSON.parse(_storage().getItem(VISIT_SENT_KEY) || '{}') || {}; } catch (e) { return {}; } }
+
+// Impressão digital do conteúdo: abrir, voltar ao início ou fechar uma visita não conta como alteração
+function visitSig(st, header) {
+  const text = JSON.stringify([header, st.checklist.answers, st.checklist.obs, st.checklist.photos, st.premissas.answers, st.envolvente]);
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761);
+    b = Math.imul(b ^ c, 1597334677);
+  }
+  return text.length + '-' + (a >>> 0).toString(36) + '-' + (b >>> 0).toString(36);
+}
+
+let _visitStoreWarned = false;
+function visitStoreCurrent(ts) {
+  const key = state.sessionKey;
+  if (!key) return;
+  const rec = visitRead(key), sent = visitSentAll()[key];
+  // Enquanto se escreve o ID/morada da visita seguinte, o cabeçalho no ecrã já não é o desta
+  const header = buildProjectFolderName() === key ? state.header : ((rec || sent || {}).header || newEmptyState().header);
+  const st = sessionPayloadObject().state;
+  const sig = visitSig(st, header);
+  if (rec ? rec.sig === sig : (!sessionHasData() || (sent && sent.sig === sig))) return;
+  try {
+    _storage().setItem(VISIT_PREFIX + key, JSON.stringify({ sig: sig, ts: ts, header: header, state: Object.assign({}, st, { header: header }) }));
+  } catch (e) {
+    console.warn('Cópia da visita:', e);
+    if (!_visitStoreWarned) { _visitStoreWarned = true; showToast('Telemóvel sem espaço para guardar a visita: liga o Drive antes de começares outra.'); }
+  }
+}
+
+// O Drive confirmou esta versão. Se entretanto houve mais alterações, a cópia continua por enviar.
+function visitMarkSent(key, sig, header) {
+  const rec = visitRead(key);
+  if (rec && rec.sig !== sig) return;
+  const all = visitSentAll();
+  all[key] = { sig: sig, ts: Date.now(), header: header };
+  Object.keys(all).sort(function(x, y) { return all[y].ts - all[x].ts; }).slice(VISIT_SENT_MAX).forEach(function(k) { delete all[k]; });
+  try { _storage().setItem(VISIT_SENT_KEY, JSON.stringify(all)); } catch (e) {}
+  visitForget(key);
+}
+
+// O Drive tem uma versão mais recente, mas há respostas neste telemóvel que nunca lá chegaram:
+// prevalece o Drive e acrescenta-se só o que lá não existe. Devolve true se acrescentou algo.
+function visitFillGaps(base, local) {
+  let n = 0;
+  [[base.checklist.answers, local.checklist.answers], [base.checklist.obs, local.checklist.obs], [base.premissas.answers, local.premissas.answers]].forEach(function(p) {
+    Object.keys(p[1]).forEach(function(k) { if (!(k in p[0]) && p[1][k]) { p[0][k] = p[1][k]; n++; } });
+  });
+  return n > 0;
+}
+
+// Envia as visitas anteriores que ficaram por gravar no Drive (corre no circuito envRun)
+async function visitSyncParked() {
+  for (const key of visitParkedKeys()) {
+    if (!driveState.connected) break;
+    try { await visitSyncOne(key); }
+    catch (e) { console.warn('Envio da visita (' + key + '):', e); }
+  }
+  updateSyncBadge();
+}
+async function visitSyncOne(key) {
+  const folderId = await findOrCreateFolder(key, null);
+  const remote = (await readSessionFile(folderId)).data;
+  const rec = visitRead(key);
+  if (!rec || state.sessionKey === key) return;         // entretanto foi aberta: segue pela gravação normal
+  const local = normalizeState(rec.state);
+  const env = (envStoreRead()[key] || {}).env;          // a envolvente tem cópia própria, com os envios já feitos
+  if (env) local.envolvente = env;
+  let out = local, ts = rec.ts;
+  if (remote && remote.state) {
+    const drive = normalizeState(remote.state);
+    if (local.offlineStart) { out = visitJoin(drive, local); ts = Date.now(); }
+    else if ((remote.ts || 0) > rec.ts) {
+      if (!visitFillGaps(drive, local)) { visitMarkSent(key, rec.sig, rec.header); return; }
+      drive.envolvente = envMerge(drive.envolvente, local.envolvente, false);
+      out = drive;
+      ts = Date.now();
+    }
+  }
+  delete out.offlineStart;
+  out.sessionKey = key;
+  const blob = new Blob([JSON.stringify({ state: out, activeFlow: null, ts: ts }, null, 2)], { type: 'application/json' });
+  await upsertFileInDrive(DRIVE_JSON_NAME, blob, folderId, 'application/json');
+  visitMarkSent(key, rec.sig, rec.header);
 }
 
 function loadState() {
@@ -1427,12 +1545,19 @@ async function flushDriveSave() {
 
 async function findJsonFileId() {
   if (driveState.jsonFileId) return driveState.jsonFileId;
-  const q = "name='" + DRIVE_JSON_NAME + "' and '" + driveState.parentFolderId + "' in parents and trashed=false";
+  const folderId = driveState.parentFolderId;
+  const q = "name='" + DRIVE_JSON_NAME + "' and '" + folderId + "' in parents and trashed=false";
   const res = await driveApiFetch(DRIVE_API_FILES + '?q=' + encodeURIComponent(q) + '&fields=files(id,name)');
   if (!res.ok) throw new Error('Erro ao procurar ' + DRIVE_JSON_NAME);
   const data = await res.json();
-  driveState.jsonFileId = (data.files && data.files[0]) ? data.files[0].id : null;
-  return driveState.jsonFileId;
+  const id = (data.files && data.files[0]) ? data.files[0].id : null;
+  setJsonFileId(folderId, id);
+  return id;
+}
+// Uma resposta que chega depois de se abrir outra visita não pode deixar o dados.json da
+// anterior como destino da nova (a nova era gravada por cima da anterior)
+function setJsonFileId(folderId, id) {
+  if (driveState.parentFolderId === folderId) driveState.jsonFileId = id;
 }
 
 // A app reaberta diretamente na checklist (sessão local restaurada no arranque)
@@ -1476,15 +1601,22 @@ async function saveJsonToDrive() {
   if (!state.header.idImovel && !state.header.morada) return false;
   // Só sincroniza a visita ligada ao ID/morada confirmados ao abrir a visita: enquanto o
   // ecrã inicial está a ser editado, o nome da pasta ainda não é o definitivo (evita pastas "Rua das Fl…").
-  if (!state.sessionKey || buildProjectFolderName() !== state.sessionKey) return false;
+  const key = state.sessionKey;
+  if (!key || buildProjectFolderName() !== key) return false;
   try {
     // O Drive tinha uma versão mais recente: já está no ecrã e não há nada a sobrepor
     if (await ensureSessionReadFromDrive() === 'adopted') return true;
     await ensureProjectFolders();
     const fileId = await findJsonFileId();
-    const payload = serializeSession();
+    // Começou-se outra visita durante a espera: não gravar a nova no ficheiro da anterior
+    if (state.sessionKey !== key || buildProjectFolderName() !== key || driveState.projectFolderName !== key) return false;
+    const folderId = driveState.parentFolderId;
+    const obj = sessionPayloadObject();
+    const payload = JSON.stringify(obj, null, 2);
+    const header = Object.assign({}, state.header);
+    const sig = visitSig(obj.state, header);
     const metadata = { name: DRIVE_JSON_NAME, mimeType: 'application/json' };
-    if (!fileId) metadata.parents = [driveState.parentFolderId];
+    if (!fileId) metadata.parents = [folderId];
     const form = new FormData();
     form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
     form.append('file', new Blob([payload], { type: 'application/json' }));
@@ -1493,7 +1625,8 @@ async function saveJsonToDrive() {
       : DRIVE_UPLOAD_FILES + '?uploadType=multipart&fields=id';
     const res = await driveApiFetch(url, { method: fileId ? 'PATCH' : 'POST', body: form });
     if (!res.ok) throw new Error('Falha ao gravar dados.json no Drive (' + res.status + ')');
-    if (!fileId) { const data = await res.json(); driveState.jsonFileId = data.id; }
+    if (!fileId) { const data = await res.json(); setJsonFileId(folderId, data.id); }
+    visitMarkSent(key, sig, header);
     return true;
   } catch (e) {
     console.warn('Autosave Drive falhou:', e);
@@ -1521,16 +1654,21 @@ function flashAutosaveIndicator() {
 }
 
 async function loadSessionFromDrive(parentFolderId) {
+  const f = await readSessionFile(parentFolderId);
+  if (f.id) setJsonFileId(parentFolderId, f.id);
+  return f.data;
+}
+
+async function readSessionFile(parentFolderId) {
   const q = "name='" + DRIVE_JSON_NAME + "' and '" + parentFolderId + "' in parents and trashed=false";
   const res = await driveApiFetch(DRIVE_API_FILES + '?q=' + encodeURIComponent(q) + '&fields=files(id,name)');
   if (!res.ok) throw new Error('Erro ao procurar sessão no Drive (' + res.status + ')');
   const data = await res.json();
   const file = data.files && data.files[0];
-  if (!file) return null;
-  driveState.jsonFileId = file.id;
+  if (!file) return { id: null, data: null };
   const dl = await driveApiFetch(DRIVE_API_FILES + '/' + file.id + '?alt=media');
   if (!dl.ok) throw new Error('Erro ao obter dados.json (' + dl.status + ')');
-  return await dl.json();
+  return { id: file.id, data: await dl.json() };
 }
 
 function exportSessionFile() {
@@ -1725,6 +1863,10 @@ function adoptSessionData(d) {
 // duas (o que foi respondido aqui prevalece) em vez de uma apagar a outra.
 function mergeOfflineVisit(d) {
   const local = state;
+  adoptSessionData(d);
+  visitJoin(state, local);
+}
+function visitJoin(base, local) {
   const filled = function(obj) {
     const out = {};
     Object.keys(obj || {}).forEach(function(k) {
@@ -1734,17 +1876,18 @@ function mergeOfflineVisit(d) {
     });
     return out;
   };
-  adoptSessionData(d);
-  Object.assign(state.checklist.answers, filled(local.checklist.answers));
-  Object.assign(state.checklist.obs, filled(local.checklist.obs));
-  Object.assign(state.premissas.answers, filled(local.premissas.answers));
+  Object.assign(base.header, filled(local.header));
+  Object.assign(base.checklist.answers, filled(local.checklist.answers));
+  Object.assign(base.checklist.obs, filled(local.checklist.obs));
+  Object.assign(base.premissas.answers, filled(local.premissas.answers));
   Object.keys(local.checklist.photos).forEach(function(id) {
-    const list = state.checklist.photos[id] = state.checklist.photos[id] || [];
+    const list = base.checklist.photos[id] = base.checklist.photos[id] || [];
     local.checklist.photos[id].forEach(function(p) {
       if (!p.driveId || !list.some(function(x) { return x.driveId === p.driveId; })) list.push(p);
     });
   });
-  state.envolvente = envMerge(state.envolvente, local.envolvente, true);
+  base.envolvente = envMerge(base.envolvente, local.envolvente, true);
+  return base;
 }
 
 // Decide o que fazer com o dados.json lido do Drive: 'adopted' | 'merged' | 'local'
@@ -1754,7 +1897,12 @@ function applyDriveData(d) {
   if (!d || !d.state) return 'local';
   if (offlineStart && sessionHasData()) { mergeOfflineVisit(d); return 'merged'; }
   if (!shouldAdoptDriveData(d)) return 'local';
+  const local = state, key = state.sessionKey;
+  const unsent = sessionHasData() && !!visitRead(key);
   adoptSessionData(d);
+  if (unsent && visitFillGaps(state, local)) return 'merged';
+  visitForget(key);
+  visitMarkSent(key, visitSig(sessionPayloadObject().state, state.header), Object.assign({}, state.header));
   return 'adopted';
 }
 
@@ -1765,12 +1913,23 @@ async function bindSessionToHeader() {
   const key = buildProjectFolderName();                 // null se ID e morada estão vazios
   if (key && state.sessionKey && state.sessionKey !== key && sessionHasData()) {
     const novaVisita = confirm('O ID ou a morada mudaram:\n• Antes: ' + state.sessionKey + '\n• Agora: ' + key +
-      '\n\nOK = começar uma visita NOVA (as respostas e fotografias atuais deixam de aparecer aqui; ficam guardadas no Drive da visita anterior).' +
+      '\n\nOK = começar uma visita NOVA (as respostas atuais deixam de aparecer aqui; ficam guardadas no telemóvel até chegarem ao Drive).' +
+      photosUnsentWarning() +
       '\nCancelar = manter as respostas atuais e só atualizar o ID/morada.');
-    if (novaVisita) resetVisitData();
-    else envVisitRenamed(state.sessionKey);
+    if (novaVisita) { visitStoreCurrent(lastLocalTs || Date.now()); resetVisitData(); }
+    else { visitForget(state.sessionKey); envVisitRenamed(state.sessionKey); }
   }
-  if (key && state.sessionKey !== key && !sessionHasData()) {
+  const parked = key && state.sessionKey !== key ? visitRead(key) : null;
+  if (parked && sessionHasData()) {
+    mergeOfflineVisit(parked);      // ID/morada corrigidos para os de uma visita que ficou por enviar
+  } else if (parked) {
+    // Regresso a uma visita que ainda não chegou ao Drive: retoma a cópia deste telemóvel
+    const h = state.header;
+    state = normalizeState(parked.state);
+    Object.keys(h).forEach(function(k) { if (h[k]) state.header[k] = h[k]; });
+    lastLocalTs = parked.ts;
+    fillHeaderInputs();
+  } else if (key && state.sessionKey !== key && !sessionHasData()) {
     // Visita nova neste aparelho: exige o passo da envolvente, salvo se o Drive mostrar que já existia
     state.envolvente = newEnv();
     state.offlineStart = true;
@@ -1829,11 +1988,23 @@ function goHome() {
   showScreen('home-screen');
 }
 
+// As fotografias da checklist por enviar só existem na memória da app
+function photosUnsentWarning() {
+  const photos = state.checklist.photos;
+  const n = Object.keys(photos).reduce(function(t, id) { return t + photos[id].filter(function(p) { return !p.driveId; }).length; }, 0);
+  if (!n) return '';
+  return '\nATENÇÃO: ' + (n === 1 ? '1 fotografia da checklist ainda não foi enviada e vai perder-se.' : n + ' fotografias da checklist ainda não foram enviadas e vão perder-se.');
+}
+
 function clearAllData() {
   const porEnviar = envPendingCurrent();
+  const respostas = state.sessionKey && visitRead(state.sessionKey);
   if (!confirm('Limpar todos os dados desta sessão neste telemóvel?\n(O que já está no Google Drive não é apagado.)\n' +
-    (porEnviar ? 'ATENÇÃO: ' + (porEnviar === 1 ? '1 fotografia da envolvente ainda não foi enviada e vai perder-se.' : porEnviar + ' fotografias da envolvente ainda não foram enviadas e vão perder-se.') + '\n' : '') + 'Esta ação não pode ser desfeita.')) return;
+    (porEnviar ? 'ATENÇÃO: ' + (porEnviar === 1 ? '1 fotografia da envolvente ainda não foi enviada e vai perder-se.' : porEnviar + ' fotografias da envolvente ainda não foram enviadas e vão perder-se.') + '\n' : '') +
+    (respostas ? 'ATENÇÃO: há respostas desta visita que ainda não chegaram ao Drive e vão perder-se. Para começar outra visita não é preciso limpar: basta mudar o ID ou a morada.\n' : '') +
+    photosUnsentWarning().replace(/^\n(.+)$/, '$1\n') + 'Esta ação não pode ser desfeita.')) return;
   revokePhotoCaches();
+  if (state.sessionKey) visitForget(state.sessionKey);
   envForgetCurrent();
   state = newEmptyState();
   envManual = false;
@@ -2663,7 +2834,7 @@ async function envSyncAll() {
     try { await envSyncVisit(k); }
     catch (e) { console.warn('Envio da envolvente (' + k + '):', e); }
   }
-  updateSyncBadge();
+  await visitSyncParked();     // depois da envolvente, para o dados.json levar as referências das fotografias
 }
 
 // Nomes corrigidos e, na APK, o envolvente.txt na pasta do telemóvel (funciona sem rede)
@@ -2774,10 +2945,10 @@ async function envSyncVisit(key) {
 }
 
 // Rede de segurança: repete o que falhou; na APK volta a ligar-se em silêncio quando houver rede
-setInterval(function() { if (driveState.connected && envVisitsToSync().length) envRun(envSyncAll); }, 20000);
+setInterval(function() { if (driveState.connected && (envVisitsToSync().length || visitParkedKeys().length)) envRun(envSyncAll); }, 20000);
 if (IS_NATIVE) {
   const reconnect = function() {
-    if (document.visibilityState === 'visible' && !driveState.connected && envVisitsToSync().length) nativeSilentConnect(8000);
+    if (document.visibilityState === 'visible' && !driveState.connected && (envVisitsToSync().length || visitPendingKeys().length)) nativeSilentConnect(8000);
   };
   setInterval(reconnect, 60000);
   document.addEventListener('visibilitychange', reconnect);
@@ -4099,6 +4270,8 @@ document.getElementById('photo-modal').addEventListener('click', function(e) {
     if (!state.sessionKey && sessionHasData()) state.sessionKey = buildProjectFolderName();   // sessão gravada por uma versão anterior
     lastLocalTs = saved.ts || 0;
     activeFlow = saved.activeFlow || null;
+    visitStoreCurrent(lastLocalTs);      // sessão de uma versão anterior da app: passa a ter cópia própria
+    if (state.sessionKey && visitRead(state.sessionKey)) dirtyRev++;   // ficou por enviar quando a app fechou
     fillHeaderInputs();
     if (activeFlow === 'checklist') {
       updateAppHeaders(); showVisitScreen();
