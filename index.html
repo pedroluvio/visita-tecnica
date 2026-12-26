@@ -705,7 +705,6 @@ const driveState = {
   connected: false,
   parentFolderId: null,
   photosFolderId: null,
-  sectionFolderIds: {},      // nome da pasta de secção -> id no Drive
   projectFolderName: null,
   projectFolderCreated: false,
   sessionLoadedFor: null,    // chave da visita já lida do Drive nesta execução da app
@@ -936,7 +935,7 @@ function setDriveStatus(s) {
 // Drive ✓ = tudo gravado no dados.json · Drive ⟳ = há alterações por gravar
 function updateSyncBadge() {
   const s = driveState.status;
-  const pending = dirtyRev > savedRev || !!_driveSavePromise || envPendingUploads() > 0 || visitParkedKeys().length > 0;
+  const pending = dirtyRev > savedRev || !!_driveSavePromise || envPendingUploads() > 0 || visitParkedKeys().length > 0 || photoQueueIds().length > 0;
   const pillText = s === 'connected' ? (pending ? 'Drive ⟳' : 'Drive ✓') : (s === 'connecting' ? 'Drive…' : 'Drive');
   ['cl-drive-label','pf-drive-label','ev-drive-label'].forEach(function(id) {
     const l = document.getElementById(id);
@@ -944,7 +943,11 @@ function updateSyncBadge() {
   });
   const n = visitParkedKeys().length;
   const parkedEl = document.getElementById('drive-parked');
-  if (parkedEl) parkedEl.textContent = !n ? '' : (n === 1 ? '1 visita anterior por enviar' : n + ' visitas anteriores por enviar');
+  const nf = photoQueueIds().length;
+  if (parkedEl) parkedEl.textContent = [
+    n ? envCount(n, 'visita anterior por enviar', 'visitas anteriores por enviar') : '',
+    nf ? envCount(nf, 'fotografia por enviar', 'fotografias por enviar') : '',
+  ].filter(Boolean).join(' · ');
 }
 
 // Chamado quando o Drive acabou de ligar (login nativo ou regresso do login Google):
@@ -963,7 +966,7 @@ async function onDriveConnected() {
 function handleDriveBarClick() {
   if (driveState.status === 'connecting') return;
   if (driveState.connected) {
-    if (envPendingUploads() || visitParkedKeys().length) envScheduleSync(0);
+    if (envPendingUploads() || visitParkedKeys().length || photoQueueIds().length) envScheduleSync(0);
     if (dirtyRev > savedRev || _driveSavePromise) {
       showToast('A gravar alterações no Drive…');
       flushDriveSave().then(function(ok) { if (ok) flashAutosaveIndicator(); else showToast('Ainda não foi possível gravar no Drive — nova tentativa em breve.'); });
@@ -971,6 +974,8 @@ function handleDriveBarClick() {
       showToast('A enviar as fotografias da envolvente…');
     } else if (visitParkedKeys().length) {
       showToast('A enviar as visitas anteriores…');
+    } else if (photoQueueIds().length) {
+      showToast('A enviar as fotografias…');
     } else {
       showToast('Drive ligado e sincronizado' + (driveState.projectFolderName ? ' — ' + driveState.projectFolderName : '') + '.');
     }
@@ -1037,7 +1042,6 @@ function ensureProjectFolders() {
     if (!parentFolderId) parentFolderId = await createFolder(folderName, null);
     driveState.parentFolderId = parentFolderId;
     driveState.photosFolderId = null;
-    driveState.sectionFolderIds = {};
     driveState.projectFolderName = folderName;
     driveState.jsonFileId = null;
     setDriveStatus(driveState.status);
@@ -1053,20 +1057,6 @@ function ensureProjectFolders() {
 //  FOTOGRAFIAS — pastas por secção no Drive
 //  <imóvel>/Fotografias/<N - Secção>/<N.item Pergunta - data-hora>.jpg
 // ════════════════════════════════════════
-let _photosFolderInFlight = null;
-function ensurePhotosFolder() {
-  if (driveState.photosFolderId) return Promise.resolve(driveState.photosFolderId);
-  if (_photosFolderInFlight) return _photosFolderInFlight;
-  const p = (async function() {
-    await ensureProjectFolders();
-    const id = await findOrCreateFolder(DRIVE_PHOTOS_SUBFOLDER, driveState.parentFolderId);
-    driveState.photosFolderId = id;
-    return id;
-  })().finally(function() { _photosFolderInFlight = null; });
-  _photosFolderInFlight = p;
-  return p;
-}
-
 // itemId = "<secId>_<índice>" (ex: "est_1") → secção e pergunta correspondentes
 function getItemInfo(itemId) {
   const i = String(itemId).lastIndexOf('_');
@@ -1098,40 +1088,24 @@ function buildPhotoFilename(file, itemId) {
   return prefix + ' - ' + stamp + '-' + _photoSeq + '.' + ext;
 }
 
-// Chamadas concorrentes para a MESMA secção (fotos tiradas em sequência rápida)
-// partilham a mesma promessa, para nunca haver subpastas duplicadas.
-const _sectionFolderInFlight = {};
-async function ensureSectionFolder(sectionName) {
-  const photosFolderId = await ensurePhotosFolder();
-  if (!sectionName) return photosFolderId;
-  if (driveState.sectionFolderIds[sectionName]) return driveState.sectionFolderIds[sectionName];
-  if (_sectionFolderInFlight[sectionName]) return _sectionFolderInFlight[sectionName];
-  const p = findOrCreateFolder(sectionName, photosFolderId).then(function(id) {
-    driveState.sectionFolderIds[sectionName] = id;
-    delete _sectionFolderInFlight[sectionName];
-    return id;
-  }).catch(function(err) {
-    delete _sectionFolderInFlight[sectionName];
-    throw err;
-  });
-  _sectionFolderInFlight[sectionName] = p;
-  return p;
+// Pasta de uma secção NA visita indicada (que pode já não ser a que está aberta).
+// Guarda-se a promessa: envios simultâneos partilham-na e nunca criam pastas repetidas.
+const _photoFolders = {};      // visita + secção -> promessa do id no Drive
+function photoFolder(key, sectionName) {
+  const k = key + '\n' + (sectionName || '');
+  if (!_photoFolders[k]) {
+    const p = _photoFolders[k] = (async function() {
+      if (sectionName) return findOrCreateFolder(sectionName, await photoFolder(key, null));
+      const open = state.sessionKey === key && buildProjectFolderName() === key;
+      const root = open ? (await ensureProjectFolders()).parentFolderId : await findOrCreateFolder(key, null);
+      return findOrCreateFolder(DRIVE_PHOTOS_SUBFOLDER, root);
+    })();
+    p.catch(function() { if (_photoFolders[k] === p) delete _photoFolders[k]; });
+  }
+  return _photoFolders[k];
 }
-
-// Envia os bytes da imagem para a pasta da secção. Devolve só a referência do Drive.
-async function uploadPhotoToDrive(file, itemId) {
-  const sectionFolderId = await ensureSectionFolder(sectionFolderName(getItemInfo(itemId)));
-  const metadata = { name: buildPhotoFilename(file, itemId), parents: [sectionFolderId] };
-  const form = new FormData();
-  form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
-  form.append('file', file);
-  const res = await driveApiFetch(DRIVE_UPLOAD_FILES + '?uploadType=multipart&fields=id,name,mimeType', {
-    method: 'POST',
-    body: form,
-  });
-  if (!res.ok) throw new Error('Falha ao enviar fotografia para o Drive (' + res.status + ')');
-  const data = await res.json();
-  return { driveId: data.id, name: data.name, mimeType: data.mimeType || file.type };
+function forgetPhotoFolders(key) {
+  Object.keys(_photoFolders).forEach(function(k) { if (k.indexOf(key + '\n') === 0) delete _photoFolders[k]; });
 }
 
 function blobToDataUrl(blob) {
@@ -1207,6 +1181,8 @@ async function fetchPhotoBlob(driveId) {
 // Não fica em cache: a versão pronta para o PDF (reduzida) é guardada em pdfPhotoCache.
 async function resolvePhotoDataUrl(entry) {
   if (entry.driveId) return await blobToDataUrl(await fetchPhotoFullBlob(entry.driveId));
+  const queued = await photoQueueBlob(entry.tempKey).catch(function() { return null; });
+  if (queued) return await blobToDataUrl(queued);      // por enviar: a original está no telemóvel
   const cachedBlobUrl = entry.tempKey && photoBlobCache[entry.tempKey];
   if (cachedBlobUrl) {
     try { return await blobToDataUrl(await (await fetch(cachedBlobUrl)).blob()); } catch (e) { /* ainda não está no Drive */ }
@@ -1318,7 +1294,6 @@ async function reconcilePhotosWithDrive() {
   const top = await listDriveChildren(photosFolderId);
   let files = top.filter(function(f) { return f.mimeType !== DRIVE_FOLDER_MIME; });
   for (const folder of top.filter(function(f) { return f.mimeType === DRIVE_FOLDER_MIME; })) {
-    driveState.sectionFolderIds[folder.name] = driveState.sectionFolderIds[folder.name] || folder.id;
     files = files.concat(await listDriveChildren(folder.id));
   }
   const found = [];
@@ -1826,7 +1801,6 @@ function hideLoading() {
 function resetDriveFolderCache() {
   driveState.parentFolderId = null;
   driveState.photosFolderId = null;
-  driveState.sectionFolderIds = {};
   driveState.projectFolderName = null;
   driveState.jsonFileId = null;
   driveState.sessionLoadedFor = null;
@@ -1856,6 +1830,7 @@ function adoptSessionData(d) {
   incoming.sessionKey = state.sessionKey;
   incoming.envolvente = envMerge(incoming.envolvente, state.envolvente, false);   // nunca perder fotografias por enviar
   state = incoming;
+  photoQueueAttach();
   fillHeaderInputs();
 }
 
@@ -1913,11 +1888,10 @@ async function bindSessionToHeader() {
   const key = buildProjectFolderName();                 // null se ID e morada estão vazios
   if (key && state.sessionKey && state.sessionKey !== key && sessionHasData()) {
     const novaVisita = confirm('O ID ou a morada mudaram:\n• Antes: ' + state.sessionKey + '\n• Agora: ' + key +
-      '\n\nOK = começar uma visita NOVA (as respostas atuais deixam de aparecer aqui; ficam guardadas no telemóvel até chegarem ao Drive).' +
-      photosUnsentWarning() +
+      '\n\nOK = começar uma visita NOVA (as respostas e fotografias atuais deixam de aparecer aqui; ficam guardadas no telemóvel até chegarem ao Drive).' +
       '\nCancelar = manter as respostas atuais e só atualizar o ID/morada.');
     if (novaVisita) { visitStoreCurrent(lastLocalTs || Date.now()); resetVisitData(); }
-    else { visitForget(state.sessionKey); envVisitRenamed(state.sessionKey); }
+    else { visitForget(state.sessionKey); envVisitRenamed(state.sessionKey); photoQueueRenameVisit(state.sessionKey, key); }
   }
   const parked = key && state.sessionKey !== key ? visitRead(key) : null;
   if (parked && sessionHasData()) {
@@ -1967,7 +1941,10 @@ async function enterFlow(flow) {
       document.getElementById('f-idimovel').focus();
       return;
     }
+    await photoQueueReady;
     await bindSessionToHeader();
+    photoQueueAttach();
+    photoQueueThumbs();
     activeFlow = flow;
     updateAppHeaders();
     envManual = false;
@@ -1988,10 +1965,8 @@ function goHome() {
   showScreen('home-screen');
 }
 
-// As fotografias da checklist por enviar só existem na memória da app
 function photosUnsentWarning() {
-  const photos = state.checklist.photos;
-  const n = Object.keys(photos).reduce(function(t, id) { return t + photos[id].filter(function(p) { return !p.driveId; }).length; }, 0);
+  const n = state.sessionKey ? photoQueueIds(state.sessionKey).length : 0;
   if (!n) return '';
   return '\nATENÇÃO: ' + (n === 1 ? '1 fotografia da checklist ainda não foi enviada e vai perder-se.' : n + ' fotografias da checklist ainda não foram enviadas e vão perder-se.');
 }
@@ -2004,7 +1979,7 @@ function clearAllData() {
     (respostas ? 'ATENÇÃO: há respostas desta visita que ainda não chegaram ao Drive e vão perder-se. Para começar outra visita não é preciso limpar: basta mudar o ID ou a morada.\n' : '') +
     photosUnsentWarning().replace(/^\n(.+)$/, '$1\n') + 'Esta ação não pode ser desfeita.')) return;
   revokePhotoCaches();
-  if (state.sessionKey) visitForget(state.sessionKey);
+  if (state.sessionKey) { visitForget(state.sessionKey); photoQueueIds(state.sessionKey).forEach(photoQueueRemove); }
   envForgetCurrent();
   state = newEmptyState();
   envManual = false;
@@ -2224,28 +2199,204 @@ async function handlePhotos(event) {
   await processPhotoFiles(files, id);
 }
 
-let _tempPhotoCounter = 0;
-async function processPhotoFiles(files, id) {
+// ── Fila das fotografias por enviar ──
+// Cada fotografia é gravada no aparelho (IndexedDB) ANTES do envio e só sai de lá quando o
+// Drive a confirma: não se perde sem rede, ao fechar a app nem ao começar outra visita.
+const photoQueue = {};         // id -> { visit, itemId, name, mimeType } (os bytes ficam só na base de dados)
+let _photoDb = null;
+function photoDb() {
+  if (!_photoDb) {
+    _photoDb = new Promise(function(resolve, reject) {
+      const req = indexedDB.open('visita_tecnica_checklist', 1);
+      req.onupgradeneeded = function() { req.result.createObjectStore('fotos', { keyPath: 'id' }); };
+      req.onsuccess = function() { resolve(req.result); };
+      req.onerror = function() { _photoDb = null; reject(req.error); };
+    });
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function() {});
+  }
+  return _photoDb;
+}
+async function photoDbRun(mode, fn) {
+  const db = await photoDb();
+  return new Promise(function(resolve, reject) {
+    const tx = db.transaction('fotos', mode);
+    const req = fn(tx.objectStore('fotos'));
+    tx.oncomplete = function() { resolve(req && req.result); };
+    tx.onerror = tx.onabort = function() { reject(tx.error); };
+  });
+}
+async function photoQueueBlob(id) {
+  if (!photoQueue[id]) return null;
+  const rec = await photoDbRun('readonly', function(st) { return st.get(id); });
+  return rec ? rec.blob : null;
+}
+async function photoQueueAdd(id, visit, itemId, file) {
+  const meta = { visit: visit, itemId: itemId, name: buildPhotoFilename(file, itemId), mimeType: file.type || 'image/jpeg' };
+  // Cópia dos bytes: o ficheiro da câmara é temporário
+  const blob = new Blob([await file.arrayBuffer()], { type: meta.mimeType });
+  await photoDbRun('readwrite', function(st) { return st.put(Object.assign({ id: id, blob: blob }, meta)); });
+  photoQueue[id] = meta;
+  return meta;
+}
+function photoQueueUpdate(id, patch) {
+  Object.assign(photoQueue[id], patch);
+  return photoDbRun('readwrite', function(st) {
+    const req = st.get(id);
+    req.onsuccess = function() { if (req.result) st.put(Object.assign(req.result, patch)); };
+    return req;
+  });
+}
+function photoQueueRemove(id) {
+  delete photoQueue[id];
+  return photoDbRun('readwrite', function(st) { return st.delete(id); }).catch(function(e) { console.warn('Fila de fotografias:', e); });
+}
+function photoQueueIds(visit) {
+  return Object.keys(photoQueue).filter(function(id) { return visit === undefined || photoQueue[id].visit === visit; });
+}
+function photoQueueRenameVisit(from, to) {
+  photoQueueIds(from).forEach(function(id) { photoQueueUpdate(id, { visit: to }).catch(function(e) { console.warn('Fila de fotografias:', e); }); });
+}
+
+// Entrada da fotografia na visita aberta (null se for de outra visita)
+function photoLiveEntry(id) {
+  const photos = state.checklist.photos;
+  for (const itemId in photos) {
+    const entry = photos[itemId].find(function(p) { return p.tempKey === id; });
+    if (entry) return { entry: entry, itemId: itemId };
+  }
+  return null;
+}
+// Volta a mostrar na visita aberta as fotografias dela que ainda não foram enviadas
+function photoQueueAttach() {
+  if (!state.sessionKey) return;
+  photoQueueIds(state.sessionKey).forEach(function(id) {
+    if (photoLiveEntry(id)) return;
+    const q = photoQueue[id], photos = state.checklist.photos;
+    (photos[q.itemId] = photos[q.itemId] || []).push({ driveId: null, tempKey: id, name: q.name, mimeType: q.mimeType, status: 'failed' });
+  });
+}
+async function photoQueueThumbs() {
+  for (const id of photoQueueIds(state.sessionKey)) {
+    if (photoBlobCache[id]) continue;
+    try {
+      const blob = await photoQueueBlob(id);
+      if (!blob) continue;
+      const url = await photoThumb(blob);
+      const live = photoLiveEntry(id);
+      if (!live) { URL.revokeObjectURL(url); continue; }
+      photoBlobCache[live.entry.driveId || id] = url;
+      renderPhotoRow(live.itemId);
+    } catch (e) { console.warn('Miniatura da fotografia por enviar:', e); }
+  }
+}
+// Miniatura gerada antes do envio: guardar fotos em resolução de câmara em memória
+// é o que mais facilmente esgota o WebView.
+async function photoThumb(blob) {
+  const raw = URL.createObjectURL(blob);
   try {
-    if (!state.checklist.photos[id]) state.checklist.photos[id] = [];
+    const url = await downscaleImageToObjectUrl(raw, PHOTO_THUMB_MAX_DIM);
+    URL.revokeObjectURL(raw);
+    return url;
+  } catch (e) { return raw; }
+}
+
+// Envia uma fotografia da fila para a pasta da SUA visita (corre no circuito envRun)
+async function photoSend(id) {
+  if (!photoQueue[id]) return;                       // já enviada ou apagada
+  const setStatus = function(status) {
+    const live = photoLiveEntry(id);
+    if (live) { live.entry.status = status; renderPhotoRow(live.itemId); }
+  };
+  setStatus('uploading');
+  try {
+    const q = Object.assign({}, photoQueue[id]);
+    const blob = await photoQueueBlob(id);
+    if (!blob) throw new Error('Fotografia ilegível no telemóvel');
+    const folderId = await photoFolder(q.visit, sectionFolderName(getItemInfo(q.itemId)));
+    // Já lá está (a app fechou entre o envio e o registo)? Liga em vez de repetir.
+    const query = "name='" + escapeDriveQuery(q.name) + "' and '" + folderId + "' in parents and trashed=false";
+    const found = await driveApiFetch(DRIVE_API_FILES + '?q=' + encodeURIComponent(query) + '&fields=files(id,name,mimeType)');
+    if (!found.ok) throw new Error('Erro ao procurar fotografia no Drive (' + found.status + ')');
+    let file = ((await found.json()).files || [])[0];
+    if (!file) {
+      const form = new FormData();
+      form.append('metadata', new Blob([JSON.stringify({ name: q.name, parents: [folderId], mimeType: q.mimeType })], { type: 'application/json' }));
+      form.append('file', blob);
+      const res = await driveApiFetch(DRIVE_UPLOAD_FILES + '?uploadType=multipart&fields=id,name,mimeType', { method: 'POST', body: form });
+      if (res.status === 404) forgetPhotoFolders(q.visit);     // a pasta foi apagada no Drive: procura-a de novo
+      if (!res.ok) throw new Error('Falha ao enviar fotografia para o Drive (' + res.status + ')');
+      file = await res.json();
+    }
+    // Se a visita já não está aberta, a referência entra ao reabri-la (reconcilePhotosWithDrive)
+    const live = photoLiveEntry(id);
+    if (live) {
+      const entry = live.entry;
+      if (photoBlobCache[id]) { photoBlobCache[file.id] = photoBlobCache[id]; delete photoBlobCache[id]; }
+      entry.driveId = file.id;
+      entry.name = file.name;
+      entry.mimeType = file.mimeType || q.mimeType;
+      entry.status = 'done';
+      dropDuplicatePhotoRefs(entry);
+      saveState();               // grava a nova referência (só driveId) na cópia local
+      scheduleDriveSync(1000);   // e no Drive (dados.json) quase de imediato
+      renderPhotoRow(live.itemId);
+    }
+    await photoQueueRemove(id);
+  } catch (e) {
+    setStatus('failed');
+    throw e;
+  }
+}
+async function photoSendAll() {
+  for (const id of photoQueueIds()) {
+    if (!driveState.connected) break;
+    try { await photoSend(id); }
+    catch (e) { console.warn('Envio da fotografia (' + id + '):', e); }
+    updateSyncBadge();
+  }
+}
+
+// Arranque: recupera a fila deixada por uma execução anterior da app
+const photoQueueReady = (async function() {
+  try {
+    (await photoDbRun('readonly', function(st) { return st.getAll(); })).forEach(function(rec) {
+      photoQueue[rec.id] = { visit: rec.visit, itemId: rec.itemId, name: rec.name, mimeType: rec.mimeType };
+    });
+  } catch (e) { console.warn('Fila de fotografias:', e); }
+})();
+photoQueueReady.then(function() {      // o arranque já repôs a visita aberta
+  if (activeFlow) {
+    photoQueueAttach();
+    Object.keys(state.checklist.photos).forEach(renderPhotoRow);
+    photoQueueThumbs();
+  }
+  updateSyncBadge();
+  if (photoQueueIds().length) envScheduleSync(500);
+});
+
+async function processPhotoFiles(files, id) {
+  const visit = state.sessionKey;      // a visita pode mudar enquanto se processa
+  try {
     for (const file of files) {
       if (!/^image\//.test(file.type || 'image/jpeg')) continue;
-      const tempKey = 'pending_' + Date.now() + '_' + (++_tempPhotoCounter);
-
-      // Miniatura gerada JÁ AQUI, antes do envio: guardar fotos em resolução de
-      // câmara em memória é o que mais facilmente esgota o WebView.
-      const rawPreviewUrl = URL.createObjectURL(file);
+      const tempKey = 'pending_' + envRandomId();
+      let kept = false;
       try {
-        photoBlobCache[tempKey] = await downscaleImageToObjectUrl(rawPreviewUrl, PHOTO_THUMB_MAX_DIM);
-        URL.revokeObjectURL(rawPreviewUrl);
-      } catch (e) {
-        photoBlobCache[tempKey] = rawPreviewUrl;
-      }
+        if (visit) { await photoQueueAdd(tempKey, visit, id, file); kept = true; }
+      } catch (e) { console.error('Guardar fotografia no telemóvel:', e); }
+      if (!kept) { showToast('Não foi possível guardar a fotografia no telemóvel (sem espaço?). Tenta novamente.'); continue; }
 
-      const entry = { driveId: null, tempKey: tempKey, name: file.name, mimeType: file.type, status: 'uploading' };
-      state.checklist.photos[id].push(entry);
-      renderPhotoRow(id);
-      await uploadEntry(entry, file, id);
+      const thumb = await photoThumb(file);
+      if (state.sessionKey === visit) {
+        if (!photoLiveEntry(tempKey)) {
+          const photos = state.checklist.photos;
+          (photos[id] = photos[id] || []).push({ driveId: null, tempKey: tempKey, name: photoQueue[tempKey] ? photoQueue[tempKey].name : file.name, mimeType: file.type, status: 'failed' });
+        }
+        photoBlobCache[tempKey] = thumb;
+        renderPhotoRow(id);
+      } else URL.revokeObjectURL(thumb);
+      updateSyncBadge();
+      await uploadEntry(tempKey);
     }
   } catch (err) {
     console.error('Erro inesperado ao processar fotografias:', err);
@@ -2253,38 +2404,18 @@ async function processPhotoFiles(files, id) {
   }
 }
 
-// Envia uma fotografia (já com miniatura) para a pasta da secção no Drive.
-// Se falhar (sem rede, Drive desligado), fica com "!" e basta tocar nela para reenviar.
-async function uploadEntry(entry, file, id) {
+// Envia já uma fotografia da fila. Sem ligação fica com "!" e segue sozinha mais tarde
+// (ou ao tocar nela).
+async function uploadEntry(id) {
   if (!driveState.connected) {
-    entry.status = 'failed';
-    entry._file = file;
-    renderPhotoRow(id);
-    showToast('Drive desligado — liga o Drive e toca na fotografia com "!" para a enviar.');
+    showToast('Sem ligação ao Drive: a fotografia ficou guardada no telemóvel e segue quando houver ligação.');
     return;
   }
-  entry.status = 'uploading';
-  renderPhotoRow(id);
-  try {
-    const uploaded = await uploadPhotoToDrive(file, id);
-    const oldKey = entry.tempKey;
-    if (oldKey && photoBlobCache[oldKey]) { photoBlobCache[uploaded.driveId] = photoBlobCache[oldKey]; delete photoBlobCache[oldKey]; }
-    entry.driveId = uploaded.driveId;
-    entry.name = uploaded.name;
-    entry.mimeType = uploaded.mimeType;
-    entry.status = 'done';
-    delete entry.tempKey;
-    delete entry._file;
-    dropDuplicatePhotoRefs(entry);
-    saveState();    // grava a nova referência (só driveId) na cópia local
-    scheduleDriveSync(1000);   // e no Drive (dados.json) quase de imediato
-  } catch (err) {
-    console.warn('Falha ao enviar foto:', err);
-    entry.status = 'failed';
-    entry._file = file;
-    showToast('Falha ao enviar fotografia — toca nela para reenviar.');
-  }
-  renderPhotoRow(id);
+  const live = photoLiveEntry(id);
+  if (live) { live.entry.status = 'uploading'; renderPhotoRow(live.itemId); }
+  await envRun(function() { return photoSend(id); });
+  if (photoQueue[id]) showToast('A fotografia ainda não seguiu para o Drive: está guardada no telemóvel e volta a tentar.');
+  updateSyncBadge();
 }
 
 function updatePhotoButton(id) {
@@ -2319,7 +2450,7 @@ function renderPhotoRow(id) {
       thumb.textContent = '📷';
     }
     thumb.onclick = function() {
-      if (entry.status === 'failed' && entry._file) { uploadEntry(entry, entry._file, id); return; }
+      if (entry.status === 'failed' && photoQueue[entry.tempKey]) { uploadEntry(entry.tempKey); return; }
       if (src || entry.driveId) openPhotoEntry(entry, src);
     };
     wrap.appendChild(thumb);
@@ -2390,6 +2521,7 @@ async function removePhoto(itemId, idx) {
   const key = driveId || entry.tempKey;
   if (key && photoBlobCache[key]) { URL.revokeObjectURL(photoBlobCache[key]); delete photoBlobCache[key]; }
   if (driveId) delete pdfPhotoCache[driveId];
+  else if (photoQueue[entry.tempKey]) photoQueueRemove(entry.tempKey);
   photos.splice(idx, 1);
   if (!photos.length) delete state.checklist.photos[itemId];
   saveState();
@@ -2835,6 +2967,7 @@ async function envSyncAll() {
     catch (e) { console.warn('Envio da envolvente (' + k + '):', e); }
   }
   await visitSyncParked();     // depois da envolvente, para o dados.json levar as referências das fotografias
+  await photoSendAll();
 }
 
 // Nomes corrigidos e, na APK, o envolvente.txt na pasta do telemóvel (funciona sem rede)
@@ -2945,10 +3078,10 @@ async function envSyncVisit(key) {
 }
 
 // Rede de segurança: repete o que falhou; na APK volta a ligar-se em silêncio quando houver rede
-setInterval(function() { if (driveState.connected && (envVisitsToSync().length || visitParkedKeys().length)) envRun(envSyncAll); }, 20000);
+setInterval(function() { if (driveState.connected && (envVisitsToSync().length || visitParkedKeys().length || photoQueueIds().length)) envRun(envSyncAll); }, 20000);
 if (IS_NATIVE) {
   const reconnect = function() {
-    if (document.visibilityState === 'visible' && !driveState.connected && (envVisitsToSync().length || visitPendingKeys().length)) nativeSilentConnect(8000);
+    if (document.visibilityState === 'visible' && !driveState.connected && (envVisitsToSync().length || visitPendingKeys().length || photoQueueIds().length)) nativeSilentConnect(8000);
   };
   setInterval(reconnect, 60000);
   document.addEventListener('visibilitychange', reconnect);
@@ -3679,7 +3812,7 @@ async function preparePdfPhotos(onProgress) {
 }
 
 function photosForItem(itemId, photoMap) {
-  return (state.checklist.photos[itemId] || []).map(function(p) { return photoMap[p.driveId || p.tempKey]; }).filter(Boolean);
+  return (state.checklist.photos[itemId] || []).map(function(p) { return photoMap[p.driveId] || photoMap[p.tempKey]; }).filter(Boolean);
 }
 
 function drawChecklistItemPdf(ctx, label, val, obs, photos, customOpts) {
@@ -4391,7 +4524,7 @@ document.getElementById('photo-modal').addEventListener('click', function(e) {
 
   // Muda o ficheiro para a pasta da secção de destino e renomeia-o (na mesma secção só renomeia)
   async function moveOnDrive(entry, toId) {
-    const folderId = await ensureSectionFolder(sectionFolderName(getItemInfo(toId)));
+    const folderId = await photoFolder(state.sessionKey, sectionFolderName(getItemInfo(toId)));
     const cur = await driveApiFetch(DRIVE_API_FILES + '/' + entry.driveId + '?fields=parents');
     if (!cur.ok) throw new Error('Não foi possível ler a fotografia no Drive (' + cur.status + ')');
     const parents = (await cur.json()).parents || [];
@@ -4421,6 +4554,10 @@ document.getElementById('photo-modal').addEventListener('click', function(e) {
     showLoading('A mover a fotografia…');
     try {
       if (entry.driveId) await moveOnDrive(entry, toId);
+      else if (photoQueue[entry.tempKey]) {
+        entry.name = newPhotoName(entry, toId);
+        await photoQueueUpdate(entry.tempKey, { itemId: toId, name: entry.name });
+      }
       const k = src.indexOf(entry);
       if (k === -1) return;
       src.splice(k, 1);
