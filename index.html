@@ -2840,17 +2840,19 @@ async function envDbRun(mode, fn) {
 }
 
 let _envRoot = null;
-async function envNative() {
+// Chama um método do plugin Envolvente. Nunca devolver o próprio plugin de uma função
+// async: o objeto do Capacitor responde a qualquer nome, incluindo "then", e o await
+// toma-o por uma promessa que nunca termina.
+async function envNative(method, args) {
   const api = await nativeReady;
   if (!api || !api.Envolvente) throw new Error('Plugins nativos indisponíveis.');
-  return api.Envolvente;
+  return api.Envolvente[method](args || {});
 }
 const envFs = {
   // null = o ficheiro já não existe; erro = não foi possível ler agora
   async read(path) {
     if (!IS_NATIVE) return (await envDbRun('readonly', function(s) { return s.get(path); })) || null;
-    const plugin = await envNative();
-    if (!_envRoot) _envRoot = (await plugin.root()).path;
+    if (!_envRoot) _envRoot = (await envNative('root')).path;
     const url = window.Capacitor.convertFileSrc('file://' + (_envRoot + '/' + path).split('/').map(encodeURIComponent).join('/'));
     const res = await fetch(url);
     if (res.status === 404) return null;
@@ -2859,13 +2861,13 @@ const envFs = {
     return blob.size ? new Blob([blob], { type: 'image/jpeg' }) : null;
   },
   async rename(from, to) {
-    if (IS_NATIVE) return (await envNative()).rename({ from: from, to: to });
+    if (IS_NATIVE) return envNative('rename', { from: from, to: to });
     const blob = await this.read(from);
     if (!blob) throw new Error('Ficheiro em falta');
     return envDbRun('readwrite', function(s) { s.delete(from); return s.put(blob, to); });
   },
   async remove(path) {
-    if (IS_NATIVE) return (await envNative()).remove({ path: path });
+    if (IS_NATIVE) return envNative('remove', { path: path });
     return envDbRun('readwrite', function(s) { return s.delete(path); });
   },
 };
@@ -2985,7 +2987,7 @@ async function envSaveLocal(key, env) {
   const text = envText(key, env);
   if (_envLocalText[key] === text) return;
   try {
-    await (await envNative()).writeText({ path: envDir(key) + '/' + ENV_TXT, text: text });
+    await envNative('writeText', { path: envDir(key) + '/' + ENV_TXT, text: text });
     _envLocalText[key] = text;
   } catch (e) { console.warn('envolvente.txt no telemóvel:', e); }
 }
@@ -3117,7 +3119,7 @@ async function envShoot(fid, pos) {
   envCapturing = true;
   try {
     saveState();     // o Android pode fechar a app enquanto a câmara está aberta
-    const res = await (await envNative()).capture({
+    const res = await envNative('capture', {
       dir: envDir(state.sessionKey),
       base: envBaseName(f, pos),
       taken: envAllPhotos(state.envolvente).map(function(p) { return p.name; }),
