@@ -112,7 +112,7 @@
   .drive-dot.on { background: var(--sim); }
   .drive-bar-text { flex: 1; color: var(--text-muted); }
   .drive-bar.connected .drive-bar-text { color: var(--sim); }
-  .drive-parked { margin-top: 6px; font-size: 12.5px; font-weight: 700; color: var(--parcial); text-align: center; }
+  .drive-parked { display: block; width: 100%; margin-top: 8px; padding: 11px 13px; border: 1.5px solid var(--parcial); border-radius: var(--radius); background: var(--parcial-bg); font-size: 12.5px; font-weight: 700; color: #92500a; text-align: center; }
   .drive-parked:empty { display: none; }
   .drive-connect-btn { font-size: 12px; font-weight: 700; color: var(--navy); text-decoration: underline; }
 
@@ -310,6 +310,20 @@
   .ev-card { border: 1.5px solid var(--sim); }
   .ev-card.todo { border-color: var(--parcial); }
   .ev-card-link { font-size: 12px; font-weight: 700; color: var(--navy); text-decoration: underline; flex-shrink: 0; }
+  #rename-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 191; display: none; align-items: flex-end; justify-content: center; }
+  #rename-modal small { display: block; margin-top: 3px; font-size: 12px; font-weight: 500; opacity: .85; }
+  .rn-names { margin-bottom: 14px; font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; }
+  #pending-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 191; display: none; align-items: flex-end; justify-content: center; }
+  #pending-modal .psm-sheet { display: flex; flex-direction: column; max-height: 88vh; }
+  .pend-list { overflow-y: auto; min-height: 60px; border: 1.5px solid var(--border); border-radius: var(--radius); margin-bottom: 12px; }
+  .pend-row { display: flex; align-items: center; gap: 10px; padding: 11px 13px; border-bottom: 1px solid var(--border); }
+  .pend-row:last-child { border-bottom: none; }
+  .pend-info { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 700; overflow-wrap: anywhere; }
+  .pend-info small { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: var(--text-muted); }
+  .pend-info small.err { color: var(--nao); font-weight: 600; }
+  .pend-del { flex-shrink: 0; padding: 10px; font-size: 12.5px; font-weight: 700; color: var(--nao); background: none; }
+  .psm-btn.danger { color: var(--nao); }
+  .psm-btn:disabled { opacity: .5; }
   #env-motivo-modal { position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 192; display: none; align-items: flex-end; justify-content: center; }
   #evm-outro .field-input { margin-bottom: 9px; }
   .evm-all { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 600; padding: 4px 2px 13px 2px; }
@@ -377,7 +391,7 @@
         <div class="drive-bar-text" id="drive-bar-text">Google Drive não ligado</div>
         <div class="drive-connect-btn" id="drive-connect-label">Ligar</div>
       </div>
-      <div class="drive-parked" id="drive-parked"></div>
+      <button type="button" class="drive-parked" id="drive-parked" onclick="pendingOpen()"></button>
 
       <div class="home-utility-row">
         <button class="home-utility-btn" onclick="exportSessionFile()">⭳ Guardar sessão</button>
@@ -494,6 +508,26 @@
     <button type="button" class="psm-btn primary" id="psm-camera">📷 Tirar fotografia</button>
     <button type="button" class="psm-btn" id="psm-gallery">🖼️ Escolher da galeria</button>
     <button type="button" class="psm-btn cancel" id="psm-cancel">Cancelar</button>
+  </div>
+</div>
+
+<div id="pending-modal" onclick="if (event.target === this) pendingClose()">
+  <div class="psm-sheet">
+    <div class="psm-title">Por enviar para o Drive</div>
+    <div class="pend-list" id="pend-list"></div>
+    <button type="button" class="psm-btn primary" id="pend-send" onclick="pendingSend()">Enviar agora</button>
+    <button type="button" class="psm-btn danger" id="pend-del-all" onclick="pendingDelete(pendingKeys())">Eliminar todas do telemóvel</button>
+    <button type="button" class="psm-btn cancel" onclick="pendingClose()">Fechar</button>
+  </div>
+</div>
+
+<div id="rename-modal" onclick="if (event.target === this) renameChoose(null)">
+  <div class="psm-sheet">
+    <div class="psm-title">O ID ou a morada mudaram</div>
+    <div class="rn-names" id="rn-names"></div>
+    <button type="button" class="psm-btn primary" onclick="renameChoose('nova')">Começar outra visita<small>A atual fica guardada e segue para o Drive</small></button>
+    <button type="button" class="psm-btn" onclick="renameChoose('corrigir')">Só corrigir o ID ou a morada<small>Mantém as respostas e fotografias atuais</small></button>
+    <button type="button" class="psm-btn cancel" onclick="renameChoose(null)">Voltar sem alterar</button>
   </div>
 </div>
 
@@ -889,7 +923,10 @@ async function driveApiFetch(url, options) {
   const finalUrl = IS_NATIVE ? url : url + sep + 'key=' + DRIVE_API_KEY;
   const send = function(t) {
     const headers = Object.assign({}, options.headers, { 'Authorization': 'Bearer ' + t });
-    return fetch(finalUrl, Object.assign({}, options, { headers: headers }));
+    // Com prazo: um pedido parado (rede fraca) bloqueava todos os envios seguintes
+    const heavy = url.indexOf('/upload/') >= 0 || url.indexOf('alt=media') >= 0;
+    const signal = AbortSignal.timeout ? AbortSignal.timeout(heavy ? 300000 : 30000) : undefined;
+    return fetch(finalUrl, Object.assign({ signal: signal }, options, { headers: headers }));
   };
   let res = await send(token);
   if (res.status === 401 && IS_NATIVE) {
@@ -941,13 +978,10 @@ function updateSyncBadge() {
     const l = document.getElementById(id);
     if (l) l.textContent = pillText;
   });
-  const n = visitParkedKeys().length;
+  const n = pendingKeys().length;
   const parkedEl = document.getElementById('drive-parked');
-  const nf = photoQueueIds().length;
-  if (parkedEl) parkedEl.textContent = [
-    n ? envCount(n, 'visita anterior por enviar', 'visitas anteriores por enviar') : '',
-    nf ? envCount(nf, 'fotografia por enviar', 'fotografias por enviar') : '',
-  ].filter(Boolean).join(' · ');
+  if (parkedEl) parkedEl.textContent = n ? envCount(n, 'visita por enviar', 'visitas por enviar') + ' · ver opções' : '';
+  if (pendingIsOpen()) pendingRender();
 }
 
 // Chamado quando o Drive acabou de ligar (login nativo ou regresso do login Google):
@@ -1388,8 +1422,9 @@ function visitPendingKeys() {
   }
   return out;
 }
-// Visitas por enviar que não são a que está aberta
-function visitParkedKeys() { return visitPendingKeys().filter(function(k) { return k !== state.sessionKey; }); }
+// A visita aberta segue pela gravação normal, exceto se o ID/morada no ecrã já não forem os dela
+function visitIsLive(key) { return state.sessionKey === key && buildProjectFolderName() === key; }
+function visitParkedKeys() { return visitPendingKeys().filter(function(k) { return !visitIsLive(k); }); }
 function visitSentAll() { try { return JSON.parse(_storage().getItem(VISIT_SENT_KEY) || '{}') || {}; } catch (e) { return {}; } }
 
 // Impressão digital do conteúdo: abrir, voltar ao início ou fechar uma visita não conta como alteração
@@ -1448,7 +1483,7 @@ async function visitSyncParked() {
   for (const key of visitParkedKeys()) {
     if (!driveState.connected) break;
     try { await visitSyncOne(key); }
-    catch (e) { console.warn('Envio da visita (' + key + '):', e); }
+    catch (e) { console.warn('Envio da visita (' + key + '):', e); sendErrors[key] = sendErrorText(e); }
   }
   updateSyncBadge();
 }
@@ -1456,10 +1491,11 @@ async function visitSyncOne(key) {
   const folderId = await findOrCreateFolder(key, null);
   const remote = (await readSessionFile(folderId)).data;
   const rec = visitRead(key);
-  if (!rec || state.sessionKey === key) return;         // entretanto foi aberta: segue pela gravação normal
+  if (!rec || visitIsLive(key)) return;         // entretanto foi aberta: segue pela gravação normal
   const local = normalizeState(rec.state);
   const env = (envStoreRead()[key] || {}).env;          // a envolvente tem cópia própria, com os envios já feitos
   if (env) local.envolvente = env;
+  if (state.sessionKey === key) driveState.sessionLoadedFor = null;     // ao retomá-la, volta a ler o Drive antes de gravar
   let out = local, ts = rec.ts;
   if (remote && remote.state) {
     const drive = normalizeState(remote.state);
@@ -1586,6 +1622,7 @@ async function saveJsonToDrive() {
     // Começou-se outra visita durante a espera: não gravar a nova no ficheiro da anterior
     if (state.sessionKey !== key || buildProjectFolderName() !== key || driveState.projectFolderName !== key) return false;
     const folderId = driveState.parentFolderId;
+    visitStoreCurrent(lastLocalTs || Date.now());     // a cópia local fica igual ao que segue, para a confirmação a poder retirar
     const obj = sessionPayloadObject();
     const payload = JSON.stringify(obj, null, 2);
     const header = Object.assign({}, state.header);
@@ -1605,6 +1642,7 @@ async function saveJsonToDrive() {
     return true;
   } catch (e) {
     console.warn('Autosave Drive falhou:', e);
+    sendErrors[key] = sendErrorText(e);
     return false;
   }
 }
@@ -1887,11 +1925,17 @@ let _noDriveToastShown = false;
 async function bindSessionToHeader() {
   const key = buildProjectFolderName();                 // null se ID e morada estão vazios
   if (key && state.sessionKey && state.sessionKey !== key && sessionHasData()) {
-    const novaVisita = confirm('O ID ou a morada mudaram:\n• Antes: ' + state.sessionKey + '\n• Agora: ' + key +
-      '\n\nOK = começar uma visita NOVA (as respostas e fotografias atuais deixam de aparecer aqui; ficam guardadas no telemóvel até chegarem ao Drive).' +
-      '\nCancelar = manter as respostas atuais e só atualizar o ID/morada.');
-    if (novaVisita) { visitStoreCurrent(lastLocalTs || Date.now()); resetVisitData(); }
-    else { visitForget(state.sessionKey); envVisitRenamed(state.sessionKey); photoQueueRenameVisit(state.sessionKey, key); }
+    // Nome de outra visita já conhecida neste telemóvel: é para a abrir, nunca para juntar as duas
+    const known = visitRead(key) || visitSentAll()[key] || photoQueueIds(key).length || envStoreRead()[key];
+    const choice = known ? 'nova' : await renameAsk(state.sessionKey, key);
+    if (!choice) { restoreVisitHeader(); return false; }
+    if (choice === 'nova') { visitStoreCurrent(lastLocalTs || Date.now()); resetVisitData(); }
+    else {
+      visitForget(state.sessionKey);
+      envVisitRenamed(state.sessionKey);
+      photoQueueRenameVisit(state.sessionKey, key);
+      state.offlineStart = true;      // se o Drive já tiver uma visita com este nome, junta em vez de a substituir
+    }
   }
   const parked = key && state.sessionKey !== key ? visitRead(key) : null;
   if (parked && sessionHasData()) {
@@ -1928,6 +1972,31 @@ async function bindSessionToHeader() {
     showToast('Não foi possível ler o Drive agora — a continuar com os dados locais.');
   } finally { hideLoading(); }
   if (key) envRestoreFromStore(key, driveTs);
+  return true;
+}
+
+// Pergunta própria em vez de confirm(): fechar a janela do confirm() contava como "Cancelar",
+// que mudava o nome da visita. Aqui, fechar sem escolher não altera nada.
+let _renameResolve = null;
+function renameAsk(from, to) {
+  const short = function(k) { return escapeHtml(k.replace(/ - Visita técnica$/, '')); };
+  document.getElementById('rn-names').innerHTML = 'Antes: <b>' + short(from) + '</b><br>Agora: <b>' + short(to) + '</b>';
+  document.getElementById('rename-modal').style.display = 'flex';
+  return new Promise(function(resolve) { _renameResolve = resolve; });
+}
+function renameChoose(choice) {
+  document.getElementById('rename-modal').style.display = 'none';
+  const resolve = _renameResolve;
+  _renameResolve = null;
+  if (resolve) resolve(choice);
+}
+// Repõe no ecrã inicial a identificação da visita aberta
+function restoreVisitHeader() {
+  const saved = visitRead(state.sessionKey) || visitSentAll()[state.sessionKey];
+  if (!saved || !saved.header) return;
+  state.header = Object.assign(newEmptyState().header, saved.header);
+  fillHeaderInputs();
+  saveState();
 }
 
 let _enteringFlow = false;
@@ -1942,7 +2011,7 @@ async function enterFlow(flow) {
       return;
     }
     await photoQueueReady;
-    await bindSessionToHeader();
+    if (!(await bindSessionToHeader())) return;
     photoQueueAttach();
     photoQueueThumbs();
     activeFlow = flow;
@@ -1978,9 +2047,14 @@ function clearAllData() {
     (porEnviar ? 'ATENÇÃO: ' + (porEnviar === 1 ? '1 fotografia da envolvente ainda não foi enviada e vai perder-se.' : porEnviar + ' fotografias da envolvente ainda não foram enviadas e vão perder-se.') + '\n' : '') +
     (respostas ? 'ATENÇÃO: há respostas desta visita que ainda não chegaram ao Drive e vão perder-se. Para começar outra visita não é preciso limpar: basta mudar o ID ou a morada.\n' : '') +
     photosUnsentWarning().replace(/^\n(.+)$/, '$1\n') + 'Esta ação não pode ser desfeita.')) return;
+  clearCurrentVisit();
+  showToast('Dados limpos.');
+}
+function clearCurrentVisit() {
   revokePhotoCaches();
-  if (state.sessionKey) { visitForget(state.sessionKey); photoQueueIds(state.sessionKey).forEach(photoQueueRemove); }
-  envForgetCurrent();
+  const key = state.sessionKey;
+  if (key) { visitForget(key); photoQueueIds(key).forEach(photoQueueRemove); }
+  envForget(key, state.envolvente);
   state = newEmptyState();
   envManual = false;
   activeFlow = null;
@@ -1989,7 +2063,105 @@ function clearAllData() {
   savedRev = dirtyRev;   // nada a enviar: a sessão limpa não deve ir para o Drive
   updateSyncBadge();
   fillHeaderInputs();
-  showToast('Dados limpos.');
+}
+
+// ════════════════════════════════════════
+//  VISITAS POR ENVIAR — aviso do ecrã inicial: enviar já ou eliminar do telemóvel
+// ════════════════════════════════════════
+const sendErrors = {};         // visita -> motivo da última falha de envio
+let _pendingSending = false;
+
+function sendErrorText(e) {
+  const msg = String((e && e.message) || e || '');
+  if (e && e.name === 'TimeoutError') return 'A ligação está demasiado lenta.';
+  if (e instanceof TypeError && /fetch|network/i.test(msg)) return 'Sem ligação à internet.';
+  return msg || 'Erro desconhecido.';
+}
+// Todas as visitas com alguma coisa (respostas ou fotografias) que o Drive ainda não confirmou
+function pendingKeys() {
+  const all = visitPendingKeys().concat(photoQueueIds().map(function(id) { return photoQueue[id].visit; }), envVisitsToSync());
+  return all.filter(function(k, i) { return all.indexOf(k) === i; }).sort();
+}
+function pendingWhat(key) {
+  const env = key === state.sessionKey ? state.envolvente : (envStoreRead()[key] || {}).env;
+  const nf = photoQueueIds(key).length + (env ? envAllPhotos(env).filter(envWaiting).length : 0);
+  return [visitRead(key) ? 'respostas' : '', nf ? envCount(nf, 'fotografia', 'fotografias') : ''].filter(Boolean).join(' e ') || 'pasta da envolvente';
+}
+
+function pendingIsOpen() { return document.getElementById('pending-modal').style.display === 'flex'; }
+function pendingClose() { document.getElementById('pending-modal').style.display = 'none'; }
+function pendingOpen() {
+  document.getElementById('pending-modal').style.display = 'flex';
+  pendingRender();
+}
+function pendingRender() {
+  const keys = pendingKeys();
+  if (!keys.length) { pendingClose(); return; }
+  const list = document.getElementById('pend-list');
+  list.innerHTML = '';
+  keys.forEach(function(key) {
+    const row = document.createElement('div');
+    row.className = 'pend-row';
+    row.innerHTML = '<div class="pend-info">' + escapeHtml(key.replace(/ - Visita técnica$/, '')) + '<small>Por enviar: ' + escapeHtml(pendingWhat(key)) + '</small>' +
+      (sendErrors[key] && !_pendingSending ? '<small class="err">Não foi enviada: ' + escapeHtml(sendErrors[key]) + '</small>' : '') + '</div>';
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'pend-del';
+    del.textContent = 'Eliminar';
+    del.disabled = _pendingSending;
+    del.onclick = function() { pendingDelete([key]); };
+    row.appendChild(del);
+    list.appendChild(row);
+  });
+  const send = document.getElementById('pend-send');
+  send.disabled = _pendingSending;
+  send.textContent = _pendingSending ? 'A enviar…' : 'Enviar agora';
+  const delAll = document.getElementById('pend-del-all');
+  delAll.disabled = _pendingSending;
+  delAll.style.display = keys.length > 1 ? '' : 'none';
+}
+
+async function pendingSend() {
+  if (_pendingSending) return;
+  if (!IS_NATIVE && !driveState.connected) { connectDrive(true); return; }   // browser: segue ao regressar do login Google
+  _pendingSending = true;
+  Object.keys(sendErrors).forEach(function(k) { delete sendErrors[k]; });
+  pendingRender();
+  let reason = '';
+  try {
+    if (IS_NATIVE) await nativeAuthorize(true);
+    await flushDriveSave();
+    await envRun(envSyncAll);
+    if (!driveState.connected) reason = 'A ligação ao Drive foi interrompida.';
+  } catch (e) {
+    console.warn('Envio pedido no aviso:', e);
+    reason = nativeAuthErrorMessage(e);
+  }
+  _pendingSending = false;
+  const left = pendingKeys();
+  left.forEach(function(k) {
+    if (sendErrors[k]) return;
+    sendErrors[k] = reason || (k === state.sessionKey && buildProjectFolderName() !== k
+      ? 'o ID ou a morada no ecrã inicial já não são os desta visita. Repõe-nos ou inicia a visita nova.' : 'tenta novamente dentro de momentos.');
+  });
+  updateSyncBadge();
+  showToast(left.length ? envCount(left.length, 'visita continua por enviar', 'visitas continuam por enviar') + '. Está tudo guardado no telemóvel.' : 'Tudo enviado para o Google Drive.');
+}
+
+function pendingDelete(keys) {
+  if (_pendingSending || !keys.length) return;
+  if (!confirm((keys.length === 1 ? 'Eliminar esta visita do telemóvel?' : 'Eliminar estas ' + keys.length + ' visitas do telemóvel?') + '\n\n' +
+    keys.map(function(k) { return '• ' + k.replace(/ - Visita técnica$/, '') + ' (' + pendingWhat(k) + ')'; }).join('\n') +
+    '\n\nO que ainda não chegou ao Drive perde-se e não pode ser recuperado. O que já está no Drive não é apagado.')) return;
+  keys.forEach(function(key) {
+    delete sendErrors[key];
+    if (key === state.sessionKey) { clearCurrentVisit(); return; }
+    visitForget(key);
+    photoQueueIds(key).forEach(photoQueueRemove);
+    envForget(key, (envStoreRead()[key] || {}).env);
+  });
+  updateSyncBadge();
+  showToast(keys.length === 1 ? 'Visita eliminada do telemóvel.' : 'Visitas eliminadas do telemóvel.');
 }
 
 // ════════════════════════════════════════
@@ -2351,7 +2523,7 @@ async function photoSendAll() {
   for (const id of photoQueueIds()) {
     if (!driveState.connected) break;
     try { await photoSend(id); }
-    catch (e) { console.warn('Envio da fotografia (' + id + '):', e); }
+    catch (e) { console.warn('Envio da fotografia (' + id + '):', e); if (photoQueue[id]) sendErrors[photoQueue[id].visit] = sendErrorText(e); }
     updateSyncBadge();
   }
 }
@@ -2636,6 +2808,8 @@ let _lastBackPress = 0;
 function onNativeBackButton() {
   const viewer = document.getElementById('photo-modal');
   if (viewer && viewer.classList.contains('open')) { closePhoto(); return; }
+  if (_renameResolve) { renameChoose(null); return; }
+  if (pendingIsOpen()) { pendingClose(); return; }
   const psm = document.getElementById('photo-source-modal');
   if (psm && psm.style.display === 'flex') { psm.style.display = 'none'; return; }
   if (envMotivoOpen()) { envCloseMotivo(); return; }
@@ -2797,11 +2971,14 @@ function envVisitRenamed(oldKey) {
   });
 }
 
-// "Limpar": apaga deste aparelho os ficheiros da visita atual (o Drive não é tocado)
-function envForgetCurrent() {
-  const key = state.sessionKey, env = state.envolvente;
-  if (key) { const all = envStoreRead(); delete all[key]; envStoreWrite(all); }
-  if (env) envRun(function() { return envDeleteLocalFiles(key, env); });
+// "Limpar" e "Eliminar": apaga deste aparelho os ficheiros da visita (o Drive não é tocado)
+function envForget(key, env) {
+  const drop = function() { if (key) { const all = envStoreRead(); delete all[key]; envStoreWrite(all); } };
+  drop();
+  if (env) envRun(function() {
+    if (state.sessionKey !== key) drop();      // um envio a meio pode ter voltado a registá-la
+    return envDeleteLocalFiles(key, env);
+  });
 }
 async function envDeleteLocalFiles(key, env) {
   for (const f of env.facades) for (const p of f.photos) {
@@ -2846,7 +3023,9 @@ let _envRoot = null;
 async function envNative(method, args) {
   const api = await nativeReady;
   if (!api || !api.Envolvente) throw new Error('Plugins nativos indisponíveis.');
-  return api.Envolvente[method](args || {});
+  const call = api.Envolvente[method](args || {});
+  if (method === 'capture') return call;
+  return Promise.race([call, new Promise(function(_, reject) { setTimeout(function() { reject(new Error('O telemóvel não respondeu (' + method + ').')); }, 15000); })]);
 }
 const envFs = {
   // null = o ficheiro já não existe; erro = não foi possível ler agora
@@ -2966,7 +3145,7 @@ async function envSyncAll() {
   for (const k of envVisitsToSync()) {
     if (!driveState.connected) break;
     try { await envSyncVisit(k); }
-    catch (e) { console.warn('Envio da envolvente (' + k + '):', e); }
+    catch (e) { console.warn('Envio da envolvente (' + k + '):', e); sendErrors[k] = sendErrorText(e); }
   }
   await visitSyncParked();     // depois da envolvente, para o dados.json levar as referências das fotografias
   await photoSendAll();
